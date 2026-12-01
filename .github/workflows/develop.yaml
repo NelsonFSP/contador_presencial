@@ -1,0 +1,55 @@
+name: push develop checks
+
+on:
+  push:
+    branches: [ development ]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gradle-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout
+        uses: actions/checkout@v7
+
+      - name: setting up
+        uses: actions/setup-java@v6
+        with:
+          java-version: 21
+          distribution: 'corretto'
+
+      - name: setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: build
+        run: ./gradlew :app:assembleDebug
+
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout
+        uses: actions/checkout@v7
+
+      - name: setting up
+        uses: actions/setup-java@v6
+        with:
+          java-version: 21
+          distribution: 'corretto'
+
+      - name: setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: executing tests
+        run: ./gradlew :app:testDebugUnitTest
+
+  create-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout
+        uses: actions/checkout@v7
+
+      - name: create pull request
+        uses: actions/create-pull-request@v4
