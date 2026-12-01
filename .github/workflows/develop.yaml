@@ -8,6 +8,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: write
+
 jobs:
   gradle-build:
     runs-on: ubuntu-latest
@@ -50,6 +53,8 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: true
 
       - name: create pull request
         uses: peter-evans/create-pull-request@v8
