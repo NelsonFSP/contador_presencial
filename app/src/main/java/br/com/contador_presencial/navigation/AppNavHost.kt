@@ -6,8 +6,8 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import br.com.contador_presencial.ContadorScreen
 import br.com.contador_presencial.ui.screens.configuration.ConfigurationScreen
+import br.com.contador_presencial.ui.screens.home.ContadorScreen
 
 /**
  * Host de navegação da aplicação utilizando Navigation Compose tipado.
