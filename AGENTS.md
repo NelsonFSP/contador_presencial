@@ -28,10 +28,11 @@ This document provides architectural standards, development conventions, and ope
 | **UI Framework** | Jetpack Compose + Material 3 | Full declarative UI stack |
 | **Material Icons** | Compose Material Icons Core (`material-icons-core`) | Core vector icons (`ArrowBack`, etc.) |
 | **Navigation** | Jetpack Navigation Compose `2.10.2` | Type-safe navigation with Kotlinx Serialization |
-| **Serialization** | `kotlinx-serialization-json` `1.7.3` + Kotlin Serialization plugin `2.2.10` | Type-safe route arguments & data models |
+| **Serialization** | `kotlinx-serialization-json` `1.7.3` + Kotlin Serialization plugin `2.2.10` | Type-safe route arguments, DTOs & data models |
+| **Networking** | Retrofit `3.0.0`, `converter-kotlinx-serialization` `3.0.0`, OkHttp `5.5.1` | Nominatim (OpenStreetMap) geocoding API client |
 | **Persistence** | Room `2.8.5` (`room-runtime`, `room-ktx`, `room-compiler`, `room-testing`) | Local SQLite database with KSP `2.3.14` and schema export (`app/schemas`) |
 | **Lifecycle & ViewModel** | AndroidX Lifecycle `2.11.1` (`lifecycle-viewmodel-compose`, `lifecycle-runtime-compose`, `lifecycle-viewmodel-ktx`) | UDF state management with `ViewModel` and `StateFlow` |
-| **Testing** | JUnit `4.13.2`, `kotlinx-coroutines-test` `1.11.0`, Room Testing `2.8.5` | JVM unit tests and instrumented Room DAO tests |
+| **Testing** | JUnit `4.13.2`, `kotlinx-coroutines-test` `1.11.0`, Room Testing `2.8.5`, OkHttp `mockwebserver3` `5.5.1` | JVM unit tests (with MockWebServer) and instrumented Room DAO tests |
 
 ---
 
@@ -58,7 +59,7 @@ contador_presencial/
         │   │   └── rules.keep            # AGP 9 combined R8 keep rules
         │   ├── java/br/com/contador_presencial/
         │   │   ├── ContadorPresencialApplication.kt # Application entry point & AppContainer
-        │   │   ├── MainActivity.kt       # Single activity entry point and ContadorScreen composable
+        │   │   ├── MainActivity.kt       # Single activity entry point
         │   │   ├── data/
         │   │   │   ├── local/
         │   │   │   │   ├── converter/RoomTypeConverters.kt # UUID, Periodicidade, Duration converters
@@ -66,21 +67,28 @@ contador_presencial/
         │   │   │   │   ├── database/AppDatabase.kt # Room database definition & singleton
         │   │   │   │   └── entity/       # AutorEntity, EnderecoEntity, HistoricoVisitasEntity
         │   │   │   ├── mapper/DataMappers.kt # Entity <-> Domain model mappers
-        │   │   │   └── repository/       # ConfiguracaoRepositoryImpl, HistoricoVisitasRepositoryImpl
+        │   │   │   ├── remote/
+        │   │   │   │   ├── api/NominatimApi.kt # Retrofit interface for Nominatim /search
+        │   │   │   │   ├── dto/NominatimPlaceDto.kt # @Serializable Nominatim response DTO
+        │   │   │   │   └── NominatimClientFactory.kt # OkHttp (User-Agent) & Retrofit builder
+        │   │   │   └── repository/       # ConfiguracaoRepositoryImpl, GeocodificacaoRepositoryImpl, HistoricoVisitasRepositoryImpl
         │   │   ├── di/
         │   │   │   └── AppContainer.kt   # Manual dependency injection container
         │   │   ├── domain/
-        │   │   │   ├── model/            # Autor, Endereco, HistoricoVisitas, ConfiguracaoUsuario, Periodicidade
-        │   │   │   └── repository/       # ConfiguracaoRepository, HistoricoVisitasRepository
+        │   │   │   ├── model/            # Autor, Coordenadas, Endereco, GeocodificacaoException, HistoricoVisitas, ConfiguracaoUsuario, Periodicidade
+        │   │   │   └── repository/       # ConfiguracaoRepository, GeocodificacaoRepository, HistoricoVisitasRepository
         │   │   ├── navigation/
         │   │   │   ├── Routes.kt         # Type-safe navigation routes (@Serializable)
         │   │   │   └── AppNavHost.kt     # AppNavHost definition wiring routes and screens
         │   │   └── ui/
         │   │       ├── screens/
-        │   │       │   └── configuration/
-        │   │       │       ├── ConfigurationScreen.kt    # Configuration screen (Stateful & Stateless)
-        │   │       │       ├── ConfigurationUiState.kt   # UI state, validation & status models
-        │   │       │       └── ConfigurationViewModel.kt # ViewModel & ViewModelProvider.Factory
+        │   │       │   ├── configuration/
+        │   │       │   │   ├── ConfigurationScreen.kt    # Configuration screen (Stateful & Stateless)
+        │   │       │   │   ├── ConfigurationUiState.kt   # UI state, validation, geocoding & status models
+        │   │       │   │   └── ConfigurationViewModel.kt # ViewModel & ViewModelProvider.Factory
+        │   │       │   └── home/
+        │   │       │       ├── ContadorScreen.kt         # Home counter screen (Stateful & Stateless)
+        │   │       │       └── ContadorViewModel.kt      # Home counter ViewModel & Factory
         │   │       └── theme/
         │   │           ├── Color.kt      # Material 3 color definitions (Dark & Light schemes)
         │   │           ├── Theme.kt      # Theme wrapper with dynamic color support (Android 12+)
@@ -144,6 +152,12 @@ contador_presencial/
   - Perform database I/O off the main thread (`Dispatchers.IO` in repositories) and wrap multi-table writes (`Autor` + `Endereco`) inside `database.withTransaction`.
   - Use `OnConflictStrategy.ABORT` on `@Insert` and explicit `@Update` calls for existing records rather than masking updates with `REPLACE`.
   - Keep `exportSchema = true` in `AppDatabase` (`app/schemas/`) and define explicit `Migration` or `@AutoMigration` strategies when bumping `DATABASE_VERSION`.
+- **Geocoding & Remote API (Nominatim / OpenStreetMap):**
+  - Keep Retrofit interfaces, OkHttp configuration (`NominatimClientFactory`), and `@Serializable` DTOs isolated in `data/remote/`. Expose only domain types (`Coordenadas`, `GeocodificacaoException`) from `GeocodificacaoRepository`.
+  - Send an identifiable `User-Agent` header containing app name, version (`BuildConfig.VERSION_NAME`, enabled via `buildFeatures { buildConfig = true }`), and project contact URL; declare `android.permission.INTERNET` only (never request device location permissions).
+  - Trigger geocoding exclusively on explicit user actions: the **Buscar coordenadas** button (`fetchCoordinates()`) or **Salvar** (`save()`, automatically when the normalized address key including street, number, neighborhood, city, and `uf` has changed or no coordinates are saved yet).
+  - Share a single suspending lookup helper (`lookupCoordinates`) returning an explicit result (`Success`, `NoResults`, `Error`) without spawning extra coroutines or persisting on its own: `fetchCoordinates()` handles the explicit button flow, while `save()` validates first, awaits the lookup when needed, and persists address + coordinates in a single repository call.
+  - Prevent concurrent geocoding/saving operations, avoid duplicate same-address queries, continue persisting on `NoResults` or `Error` while preserving previously saved coordinates, validate finite coordinate ranges (`[-90, 90]` / `[-180, 180]`), propagate `CancellationException`, and display OpenStreetMap attribution (`© OpenStreetMap contributors (ODbL)`) when showing coordinates.
 
 ---
 

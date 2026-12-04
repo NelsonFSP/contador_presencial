@@ -17,9 +17,10 @@
 Com a popularização do trabalho híbrido, muitos profissionais precisam comprovar ou acompanhar o cumprimento de metas de comparecimento presencial ao escritório. Frequentemente, a alternativa tem sido depender do histórico de linha do tempo do Google Maps ou de anotações dispersas — o que expõe dados sensíveis de geolocalização e consome bateria.
 
 O **Contador Presencial** nasceu para resolver essa dor com simplicidade, foco e **privacidade em primeiro lugar**:
-- **100% Offline e Privado:** Não coleta, armazena ou compartilha sua localização em servidores externos.
+- **Sem Rastreamento de Localização:** Não solicita permissões de GPS/localização do dispositivo (`ACCESS_FINE_LOCATION`/`ACCESS_COARSE_LOCATION`). Os registros permanecem locais no aparelho.
+- **Geocodificação Sob Demanda do Endereço:** Permite consultar opcionalmente as coordenadas (latitude e longitude) do endereço comercial informado usando a API pública Nominatim (OpenStreetMap), apenas mediante ação explícita do usuário.
 - **Controle Direto:** Registro claro e objetivo dos dias em que você esteve presencialmente no escritório.
-- **Metas Flexíveis:** Configure sua meta mensal e monitore seu progresso facilmente.
+- **Metas Flexíveis:** Configure sua meta mensal ou semanal e monitore seu progresso facilmente.
 
 ---
 
@@ -35,6 +36,10 @@ O **Contador Presencial** nasceu para resolver essa dor com simplicidade, foco e
 
 - [x] **Contador de Presenças:** Visualização destacada da contagem de dias presenciais realizados no período.
 - [x] **Configuração Persistida Localmente:** Tela de configurações integrada ao banco local Room para salvar e carregar dados de endereço e periodicidade (`SEMANAL` / `MENSAL`) com validação de campos obrigatórios.
+- [x] **Geocodificação do Endereço (Nominatim / OpenStreetMap):** Obtenção assíncrona de latitude e longitude com atribuição OpenStreetMap em dois fluxos integrados via consulta compartilhada:
+  - **Busca explícita ("Buscar coordenadas"):** Consulta sob demanda a partir de rua, número, bairro e cidade, atualizando e persistindo as coordenadas quando o endereço completo é válido.
+  - **Consulta automática ao salvar:** Ao salvar a configuração, o aplicativo verifica se o endereço foi alterado (incluindo rua, número, bairro, cidade ou UF) ou se ainda não há coordenadas salvas; quando necessário, consulta as coordenadas antes de persistir endereço e coordenadas em uma única operação, sem salvamentos duplicados.
+  - **Resiliência a falhas e ausência de resultados:** Caso a consulta não encontre resultados ou ocorra erro de rede/serviço, o salvamento do endereço prossegue normalmente, preservando eventuais coordenadas anteriores e exibindo o estado correspondente (`GeocodingStatus`).
 - [x] **Navegação Type-Safe:** Fluxo de telas seguro e desacoplado através do Jetpack Navigation Compose tipado com Kotlinx Serialization.
 - [x] **Interface Moderna com Material 3:** Componentes visuais com suporte a Dynamic Color (Material You no Android 12+), Dark/Light theme e tipografia padronizada.
 - [x] **Edge-to-Edge Nativo:** Experiência imersiva aproveitando as áreas de corte e barras do sistema Android.
@@ -58,7 +63,8 @@ O projeto adota padrões modernos da engenharia Android recomendados pelo Google
 | **Jetpack Compose** | BOM `2026.02.01` | Toolkit declarativo moderno para criação de interfaces nativas ([Jetpack Compose](https://developer.android.com/jetpack/compose)) |
 | **Material 3** | BOM | Componentes de design system Material You ([Material 3](https://m3.material.io/)) |
 | **Navigation Compose** | `2.10.2` | Navegação reativa e tipada entre composables ([Navigation Compose](https://developer.android.com/guide/navigation/design)) |
-| **Kotlinx Serialization** | `1.7.3` | Serialização tipada de rotas e estruturas de dados ([Kotlinx Serialization](https://github.com/Kotlin/kotlinx.serialization)) |
+| **Kotlinx Serialization** | `1.7.3` | Serialização tipada de rotas, DTOs e estruturas de dados ([Kotlinx Serialization](https://github.com/Kotlin/kotlinx.serialization)) |
+| **Retrofit & OkHttp** | `3.0.0` / `5.5.1` | Cliente HTTP assíncrono para consulta à API Nominatim do OpenStreetMap ([Retrofit](https://square.github.io/retrofit/) / [OkHttp](https://square.github.io/okhttp/)) |
 | **Room & KSP** | `2.8.5` / `2.3.14` | Persistência local SQLite tipada com geração via KSP ([Room](https://developer.android.com/training/data-storage/room)) |
 | **AndroidX Core KTX / Lifecycle** | `1.10.1` / `2.11.1` | Extensões Kotlin, `ViewModel` e integração de ciclo de vida com Compose ([AndroidX](https://developer.android.com/jetpack/androidx)) |
 | **AGP & R8 Optimization** | `9.5.1` | Android Gradle Plugin 9 com otimização e minificação via R8 ([AGP Release Notes](https://developer.android.com/build/releases/gradle-plugin)) |
@@ -69,7 +75,7 @@ O projeto adota padrões modernos da engenharia Android recomendados pelo Google
 
 > [!NOTE]
 > **Não são necessárias chaves de API ou arquivos de credenciais.**  
-> O aplicativo opera inteiramente local no dispositivo e não requer arquivos como `google-services.json` ou chaves da Google Maps API no `local.properties`. Basta clonar e compilar!
+> O aplicativo não requer `google-services.json`, chaves da Google Maps API ou permissões de localização do dispositivo. A geocodificação de endereço utiliza o endpoint público Nominatim (OpenStreetMap) com `User-Agent` identificável e atribuição `© OpenStreetMap contributors (ODbL)`. Basta clonar e compilar!
 
 ---
 
@@ -128,19 +134,22 @@ contador_presencial/
 │       │   ├── keepRules/              # Regras de R8/ProGuard para AGP 9
 │       │   ├── java/br/com/contador_presencial/
 │       │   │   ├── ContadorPresencialApplication.kt # Inicialização do AppContainer
-│       │   │   ├── MainActivity.kt     # Entry point e Composable da Tela Principal (Contador)
-│       │   │   ├── data/               # Camada de dados (Room, DAOs, Entidades, Mappers, Repositórios)
+│       │   │   ├── MainActivity.kt     # Entry point da aplicação
+│       │   │   ├── data/               # Camada de dados (Room, DAOs, Entidades, Mappers, Remote Nominatim, Repositórios)
 │       │   │   ├── di/                 # Contêiner manual de dependências (AppContainer)
-│       │   │   ├── domain/             # Modelos de domínio e contratos de repositório
+│       │   │   ├── domain/             # Modelos de domínio (Coordenadas, Endereco, etc.) e contratos de repositório
 │       │   │   ├── navigation/         # Camada de navegação tipada
 │       │   │   │   ├── Routes.kt       # Rotas tipadas serializáveis (@Serializable)
 │       │   │   │   └── AppNavHost.kt   # Definição e mapeamento do NavHost
 │       │   │   └── ui/                 # Camada de apresentação (Interface de Usuário)
 │       │   │       ├── screens/        # Telas da aplicação (Stateful & Stateless)
-│       │   │       │   └── configuration/
-│       │   │       │       ├── ConfigurationScreen.kt
-│       │   │       │       ├── ConfigurationUiState.kt
-│       │   │       │       └── ConfigurationViewModel.kt
+│       │   │       │   ├── configuration/
+│       │   │       │   │   ├── ConfigurationScreen.kt
+│       │   │       │   │   ├── ConfigurationUiState.kt
+│       │   │       │   │   └── ConfigurationViewModel.kt
+│       │   │       │   └── home/
+│       │   │       │       ├── ContadorScreen.kt
+│       │   │       │       └── ContadorViewModel.kt
 │       │   │       └── theme/          # Tema Material 3, Tipografia e Cores
 │       │   │           ├── Color.kt
 │       │   │           ├── Theme.kt

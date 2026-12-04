@@ -30,6 +30,18 @@ sealed interface ConfigurationStatus {
     data object ValidationError : ConfigurationStatus
 }
 
+sealed interface GeocodingStatus {
+    data object Idle : GeocodingStatus
+
+    data object Loading : GeocodingStatus
+
+    data object Success : GeocodingStatus
+
+    data object NoResults : GeocodingStatus
+
+    data object Error : GeocodingStatus
+}
+
 data class ConfigurationUiState(
     val street: String = "",
     val number: String = "",
@@ -37,6 +49,9 @@ data class ConfigurationUiState(
     val city: String = "",
     val state: String = "",
     val periodicidade: Periodicidade = Periodicidade.SEMANAL,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val geocodingStatus: GeocodingStatus = GeocodingStatus.Idle,
     val isLoading: Boolean = true,
     val isSaving: Boolean = false,
     val fieldErrors: Map<ConfigurationField, ConfigurationValidationError> = emptyMap(),

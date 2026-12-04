@@ -3,10 +3,13 @@ package br.com.contador_presencial.ui.screens.configuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -16,10 +19,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -64,6 +71,7 @@ fun ConfigurationScreen(
             factory =
                 ConfigurationViewModel.provideFactory(
                     configuracaoRepository = application.appContainer.configuracaoRepository,
+                    geocodificacaoRepository = application.appContainer.geocodificacaoRepository,
                 ),
         )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -76,6 +84,7 @@ fun ConfigurationScreen(
         onCityChange = viewModel::onCityChange,
         onStateChange = viewModel::onStateChange,
         onPeriodicidadeChange = viewModel::onPeriodicidadeChange,
+        onFetchCoordinates = viewModel::fetchCoordinates,
         onSave = viewModel::save,
         onStatusConsumed = viewModel::consumeStatus,
         onNavigateBack = onNavigateBack,
@@ -96,6 +105,7 @@ fun ConfigurationContent(
     onCityChange: (String) -> Unit,
     onStateChange: (String) -> Unit,
     onPeriodicidadeChange: (Periodicidade) -> Unit,
+    onFetchCoordinates: () -> Unit,
     onSave: () -> Unit,
     onStatusConsumed: () -> Unit,
     onNavigateBack: () -> Unit,
@@ -125,6 +135,8 @@ fun ConfigurationContent(
             Periodicidade.SEMANAL to stringResource(R.string.period_weekly),
             Periodicidade.MENSAL to stringResource(R.string.period_monthly),
         )
+
+    val isGeocodingInProgress = uiState.geocodingStatus == GeocodingStatus.Loading
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -258,6 +270,36 @@ fun ConfigurationContent(
                     ),
             )
 
+//            OutlinedButton(
+//                onClick = {
+//                    focusManager.clearFocus()
+//                    onFetchCoordinates()
+//                },
+//                enabled = !uiState.isLoading && !uiState.isSaving && !isGeocodingInProgress,
+//                modifier = Modifier.fillMaxWidth(),
+//            ) {
+//                if (isGeocodingInProgress) {
+//                    CircularProgressIndicator(
+//                        modifier = Modifier.size(18.dp),
+//                        strokeWidth = 2.dp,
+//                    )
+//                    Spacer(modifier = Modifier.width(8.dp))
+//                    Text(text = stringResource(R.string.fetching_coordinates))
+//                } else {
+//                    Text(text = stringResource(R.string.fetch_coordinates))
+//                }
+//            }
+
+            if (uiState.geocodingStatus != GeocodingStatus.Idle ||
+                (uiState.latitude != null && uiState.longitude != null)
+            ) {
+                CoordinatesStatusCard(
+                    geocodingStatus = uiState.geocodingStatus,
+                    latitude = uiState.latitude,
+                    longitude = uiState.longitude,
+                )
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -297,7 +339,7 @@ fun ConfigurationContent(
                     focusManager.clearFocus()
                     onSave()
                 },
-                enabled = !uiState.isLoading && !uiState.isSaving,
+                enabled = !uiState.isLoading && !uiState.isSaving && !isGeocodingInProgress,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
@@ -307,6 +349,69 @@ fun ConfigurationContent(
                         } else {
                             stringResource(R.string.save)
                         },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CoordinatesStatusCard(
+    geocodingStatus: GeocodingStatus,
+    latitude: Double?,
+    longitude: Double?,
+    modifier: Modifier = Modifier,
+) {
+    val containerColor =
+        when (geocodingStatus) {
+            GeocodingStatus.Error -> MaterialTheme.colorScheme.errorContainer
+            GeocodingStatus.Success -> MaterialTheme.colorScheme.secondaryContainer
+            else -> MaterialTheme.colorScheme.surfaceVariant
+        }
+
+    val statusText =
+        when (geocodingStatus) {
+            GeocodingStatus.Idle -> stringResource(R.string.coordinates_saved_label)
+            GeocodingStatus.Loading -> stringResource(R.string.geocoding_loading)
+            GeocodingStatus.Success -> stringResource(R.string.geocoding_success)
+            GeocodingStatus.NoResults -> stringResource(R.string.geocoding_no_results)
+            GeocodingStatus.Error -> stringResource(R.string.geocoding_error)
+        }
+
+    val statusTextColor =
+        when (geocodingStatus) {
+            GeocodingStatus.Error -> MaterialTheme.colorScheme.onErrorContainer
+            GeocodingStatus.Success -> MaterialTheme.colorScheme.onSecondaryContainer
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }
+
+    OutlinedCard(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.outlinedCardColors(containerColor = containerColor),
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.labelLarge,
+                color = statusTextColor,
+            )
+
+            if (latitude != null && longitude != null) {
+                Text(
+                    text = stringResource(R.string.coordinates_value, latitude, longitude),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = statusTextColor,
+                )
+                Text(
+                    text = stringResource(R.string.osm_attribution),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = statusTextColor,
                 )
             }
         }
@@ -333,13 +438,20 @@ private fun validationSupportingText(error: ConfigurationValidationError?): (@Co
 fun ConfigurationScreenPreview() {
     Contador_presencialTheme {
         ConfigurationContent(
-            uiState = ConfigurationUiState(isLoading = false),
+            uiState =
+                ConfigurationUiState(
+                    isLoading = false,
+                    latitude = -22.915432,
+                    longitude = -43.230123,
+                    geocodingStatus = GeocodingStatus.Success,
+                ),
             onStreetChange = {},
             onNumberChange = {},
             onNeighborChange = {},
             onCityChange = {},
             onStateChange = {},
             onPeriodicidadeChange = {},
+            onFetchCoordinates = {},
             onSave = {},
             onStatusConsumed = {},
             onNavigateBack = {},

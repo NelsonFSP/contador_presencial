@@ -17,6 +17,16 @@
     <string name="city_office_placeholder">Rio de Janeiro</string>
     <string name="state_office_placeholder">RJ</string>
 
+    <string name="fetch_coordinates">Buscar coordenadas</string>
+    <string name="fetching_coordinates">Buscando coordenadas…</string>
+    <string name="geocoding_loading">Consultando coordenadas do endereço…</string>
+    <string name="geocoding_success">Coordenadas obtidas com sucesso</string>
+    <string name="geocoding_no_results">Nenhum resultado encontrado para o endereço informado</string>
+    <string name="geocoding_error">Não foi possível obter as coordenadas no momento</string>
+    <string name="coordinates_saved_label">Coordenadas do endereço</string>
+    <string name="coordinates_value">Latitude: %1$.6f | Longitude: %2$.6f</string>
+    <string name="osm_attribution">Dados © OpenStreetMap contributors (ODbL)</string>
+
     <string name="target_períodos_label">Período de contagem</string>
     <string name="period_weekly">Semanal</string>
     <string name="period_monthly">Mensal</string>
