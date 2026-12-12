@@ -3,13 +3,10 @@ package br.com.contador_presencial.ui.screens.configuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -20,12 +17,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -53,7 +48,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import br.com.contador_presencial.ContadorPresencialApplication
 import br.com.contador_presencial.R
+import br.com.contador_presencial.domain.model.GeofenceStatus
 import br.com.contador_presencial.domain.model.Periodicidade
+import br.com.contador_presencial.ui.components.GeofenceStatusCard
+import br.com.contador_presencial.ui.components.rememberGeofencePermissionActions
 import br.com.contador_presencial.ui.theme.Contador_presencialTheme
 
 /**
@@ -72,9 +70,14 @@ fun ConfigurationScreen(
                 ConfigurationViewModel.provideFactory(
                     configuracaoRepository = application.appContainer.configuracaoRepository,
                     geocodificacaoRepository = application.appContainer.geocodificacaoRepository,
+                    geofenceRepository = application.appContainer.geofenceRepository,
                 ),
         )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val permissionActions =
+        rememberGeofencePermissionActions(
+            onPermissionsUpdated = viewModel::refreshGeofence,
+        )
 
     ConfigurationContent(
         uiState = uiState,
@@ -83,10 +86,14 @@ fun ConfigurationScreen(
         onNeighborChange = viewModel::onNeighborChange,
         onCityChange = viewModel::onCityChange,
         onStateChange = viewModel::onStateChange,
+        onGeofenceRadiusChange = viewModel::onGeofenceRadiusChange,
         onPeriodicidadeChange = viewModel::onPeriodicidadeChange,
-        onFetchCoordinates = viewModel::fetchCoordinates,
         onSave = viewModel::save,
         onStatusConsumed = viewModel::consumeStatus,
+        onRequestForegroundPermission = permissionActions.requestForegroundPermission,
+        onRequestBackgroundPermission = permissionActions.requestBackgroundPermission,
+        onOpenAppSettings = permissionActions.openAppSettings,
+        onRetryGeofenceSync = viewModel::refreshGeofence,
         onNavigateBack = onNavigateBack,
         modifier = modifier,
     )
@@ -104,12 +111,16 @@ fun ConfigurationContent(
     onNeighborChange: (String) -> Unit,
     onCityChange: (String) -> Unit,
     onStateChange: (String) -> Unit,
+    onGeofenceRadiusChange: (String) -> Unit,
     onPeriodicidadeChange: (Periodicidade) -> Unit,
-    onFetchCoordinates: () -> Unit,
     onSave: () -> Unit,
     onStatusConsumed: () -> Unit,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onRequestForegroundPermission: () -> Unit = {},
+    onRequestBackgroundPermission: () -> Unit = {},
+    onOpenAppSettings: () -> Unit = {},
+    onRetryGeofenceSync: () -> Unit = {},
 ) {
     val focusManager = LocalFocusManager.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -270,25 +281,26 @@ fun ConfigurationContent(
                     ),
             )
 
-//            OutlinedButton(
-//                onClick = {
-//                    focusManager.clearFocus()
-//                    onFetchCoordinates()
-//                },
-//                enabled = !uiState.isLoading && !uiState.isSaving && !isGeocodingInProgress,
-//                modifier = Modifier.fillMaxWidth(),
-//            ) {
-//                if (isGeocodingInProgress) {
-//                    CircularProgressIndicator(
-//                        modifier = Modifier.size(18.dp),
-//                        strokeWidth = 2.dp,
-//                    )
-//                    Spacer(modifier = Modifier.width(8.dp))
-//                    Text(text = stringResource(R.string.fetching_coordinates))
-//                } else {
-//                    Text(text = stringResource(R.string.fetch_coordinates))
-//                }
-//            }
+            val radiusError = uiState.fieldErrors[ConfigurationField.GEOFENCE_RADIUS]
+            OutlinedTextField(
+                value = uiState.geofenceRadiusMeters,
+                onValueChange = onGeofenceRadiusChange,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(text = stringResource(R.string.geofence_radius_label)) },
+                placeholder = { Text(text = stringResource(R.string.geofence_radius_placeholder)) },
+                isError = radiusError != null,
+                supportingText = validationSupportingText(radiusError),
+                singleLine = true,
+                keyboardOptions =
+                    KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done,
+                    ),
+                keyboardActions =
+                    KeyboardActions(
+                        onDone = { focusManager.clearFocus() },
+                    ),
+            )
 
             if (uiState.geocodingStatus != GeocodingStatus.Idle ||
                 (uiState.latitude != null && uiState.longitude != null)
@@ -299,6 +311,14 @@ fun ConfigurationContent(
                     longitude = uiState.longitude,
                 )
             }
+
+            GeofenceStatusCard(
+                geofenceStatus = uiState.geofenceStatus,
+                onRequestForegroundPermission = onRequestForegroundPermission,
+                onRequestBackgroundPermission = onRequestBackgroundPermission,
+                onOpenAppSettings = onOpenAppSettings,
+                onRetrySync = onRetryGeofenceSync,
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -431,6 +451,9 @@ private fun validationSupportingText(error: ConfigurationValidationError?): (@Co
         ConfigurationValidationError.InvalidStateCode -> {
             { Text(text = stringResource(R.string.validation_invalid_uf)) }
         }
+        ConfigurationValidationError.InvalidGeofenceRadius -> {
+            { Text(text = stringResource(R.string.validation_invalid_geofence_radius)) }
+        }
     }
 
 @Preview(showBackground = true)
@@ -444,14 +467,20 @@ fun ConfigurationScreenPreview() {
                     latitude = -22.915432,
                     longitude = -43.230123,
                     geocodingStatus = GeocodingStatus.Success,
+                    geofenceStatus =
+                        GeofenceStatus.Active(
+                            latitude = -22.915432,
+                            longitude = -43.230123,
+                            radiusMeters = 100f,
+                        ),
                 ),
             onStreetChange = {},
             onNumberChange = {},
             onNeighborChange = {},
             onCityChange = {},
             onStateChange = {},
+            onGeofenceRadiusChange = {},
             onPeriodicidadeChange = {},
-            onFetchCoordinates = {},
             onSave = {},
             onStatusConsumed = {},
             onNavigateBack = {},

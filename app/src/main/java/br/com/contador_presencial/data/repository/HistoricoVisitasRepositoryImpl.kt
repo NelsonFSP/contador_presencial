@@ -1,6 +1,10 @@
 package br.com.contador_presencial.data.repository
 
+import android.database.sqlite.SQLiteConstraintException
+import androidx.room.withTransaction
 import br.com.contador_presencial.data.local.dao.HistoricoVisitasDao
+import br.com.contador_presencial.data.local.database.AppDatabase
+import br.com.contador_presencial.data.local.entity.HistoricoVisitasEntity
 import br.com.contador_presencial.data.mapper.toDomain
 import br.com.contador_presencial.data.mapper.toEntity
 import br.com.contador_presencial.domain.model.HistoricoVisitas
@@ -10,8 +14,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import kotlin.time.Duration
 
 /**
  * Implementação de [HistoricoVisitasRepository] apoiada no Room.
@@ -19,7 +26,19 @@ import java.util.UUID
 class HistoricoVisitasRepositoryImpl(
     private val historicoVisitasDao: HistoricoVisitasDao,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val transactionRunner: suspend (suspend () -> Boolean) -> Boolean = { block -> block() },
 ) : HistoricoVisitasRepository {
+    private val registrationMutex = Mutex()
+
+    constructor(
+        database: AppDatabase,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    ) : this(
+        historicoVisitasDao = database.historicoVisitasDao(),
+        ioDispatcher = ioDispatcher,
+        transactionRunner = { block -> database.withTransaction { block() } },
+    )
+
     override fun observeAll(): Flow<List<HistoricoVisitas>> =
         historicoVisitasDao
             .observeAll()
@@ -65,4 +84,33 @@ class HistoricoVisitasRepositoryImpl(
             historicoVisitasDao.deleteById(id)
         }
     }
+
+    override suspend fun registrarPresencaDiaria(
+        enderecoId: UUID?,
+        dataVisita: String,
+        registradoEmMillis: Long,
+    ): Boolean =
+        withContext(ioDispatcher) {
+            registrationMutex.withLock {
+                transactionRunner {
+                    if (historicoVisitasDao.existsByDataVisita(dataVisita)) {
+                        return@transactionRunner false
+                    }
+                    try {
+                        historicoVisitasDao.insert(
+                            HistoricoVisitasEntity(
+                                id = UUID.randomUUID(),
+                                enderecoId = enderecoId,
+                                dataVisita = dataVisita,
+                                horas = Duration.ZERO,
+                                registradoEmMillis = registradoEmMillis,
+                            ),
+                        )
+                        true
+                    } catch (_: SQLiteConstraintException) {
+                        false
+                    }
+                }
+            }
+        }
 }

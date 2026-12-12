@@ -36,6 +36,12 @@ interface HistoricoVisitasDao {
     @Query("SELECT * FROM historico_visitas WHERE endereco_id = :enderecoId")
     suspend fun getByEnderecoId(enderecoId: UUID): List<HistoricoVisitasEntity>
 
+    @Query("SELECT * FROM historico_visitas WHERE data_visita = :dataVisita LIMIT 1")
+    suspend fun getByDataVisita(dataVisita: String): HistoricoVisitasEntity?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM historico_visitas WHERE data_visita = :dataVisita)")
+    suspend fun existsByDataVisita(dataVisita: String): Boolean
+
     @Update
     suspend fun update(registro: HistoricoVisitasEntity): Int
 

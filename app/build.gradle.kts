@@ -86,6 +86,9 @@ dependencies {
     implementation(libs.retrofit.converter.kotlinx.serialization)
     implementation(libs.okhttp)
     testImplementation(libs.okhttp.mockwebserver)
+    // Geofencing / Google Play Services Location
+    implementation(libs.play.services.location)
+    implementation(libs.kotlinx.coroutines.play.services)
     // Testing Navigation
     androidTestImplementation(libs.androidx.navigation.testing)
 }

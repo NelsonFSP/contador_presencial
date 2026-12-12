@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
@@ -23,6 +24,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import br.com.contador_presencial.ContadorPresencialApplication
 import br.com.contador_presencial.R
+import br.com.contador_presencial.domain.model.GeofenceStatus
+import br.com.contador_presencial.ui.components.GeofenceStatusCard
+import br.com.contador_presencial.ui.components.rememberGeofencePermissionActions
 import br.com.contador_presencial.ui.theme.Contador_presencialTheme
 
 @Composable
@@ -36,28 +40,44 @@ fun ContadorScreen(
             factory =
                 ContadorViewModel.provideFactory(
                     historicoVisitasRepository = application.appContainer.historicoVisitasRepository,
+                    configuracaoRepository = application.appContainer.configuracaoRepository,
+                    geofenceRepository = application.appContainer.geofenceRepository,
                 ),
         )
-    val visitCount by viewModel.visitCount.collectAsStateWithLifecycle()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val permissionActions =
+        rememberGeofencePermissionActions(
+            onPermissionsUpdated = viewModel::refreshGeofence,
+        )
 
     ContadorContent(
-        visitCount = visitCount,
+        uiState = uiState,
         onNavigateToConfiguration = onNavigateToConfiguration,
+        onRequestForegroundPermission = permissionActions.requestForegroundPermission,
+        onRequestBackgroundPermission = permissionActions.requestBackgroundPermission,
+        onOpenAppSettings = permissionActions.openAppSettings,
+        onRetryGeofenceSync = viewModel::refreshGeofence,
         modifier = modifier,
     )
 }
 
 @Composable
 fun ContadorContent(
-    visitCount: Int,
+    uiState: ContadorUiState,
     onNavigateToConfiguration: () -> Unit,
     modifier: Modifier = Modifier,
+    onRequestForegroundPermission: () -> Unit = {},
+    onRequestBackgroundPermission: () -> Unit = {},
+    onOpenAppSettings: () -> Unit = {},
+    onRetryGeofenceSync: () -> Unit = {},
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(horizontal = 24.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -69,11 +89,25 @@ fun ContadorContent(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = visitCount.toString(),
+                text = uiState.visitCount.toString(),
                 style = MaterialTheme.typography.displayLarge,
             )
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(24.dp))
+
+            GeofenceStatusCard(
+                geofenceStatus = uiState.geofenceStatus,
+                lastVisitDateFormatted = uiState.lastVisitDateFormatted,
+                showLastVisitInfo = true,
+                onConfigureAddress = onNavigateToConfiguration,
+                onRequestForegroundPermission = onRequestForegroundPermission,
+                onRequestBackgroundPermission = onRequestBackgroundPermission,
+                onOpenAppSettings = onOpenAppSettings,
+                onRetrySync = onRetryGeofenceSync,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
 
             Row(
                 horizontalArrangement = Arrangement.Center,
@@ -94,7 +128,17 @@ fun ContadorContent(
 fun ContadorScreenPreview() {
     Contador_presencialTheme {
         ContadorContent(
-            visitCount = 0,
+            uiState =
+                ContadorUiState(
+                    visitCount = 5,
+                    lastVisitDateFormatted = "11/12/2026",
+                    geofenceStatus =
+                        GeofenceStatus.Active(
+                            latitude = -22.915432,
+                            longitude = -43.230123,
+                            radiusMeters = 100f,
+                        ),
+                ),
             onNavigateToConfiguration = {},
         )
     }

@@ -5,14 +5,17 @@ import br.com.contador_presencial.domain.model.ConfiguracaoUsuario
 import br.com.contador_presencial.domain.model.Coordenadas
 import br.com.contador_presencial.domain.model.Endereco
 import br.com.contador_presencial.domain.model.GeocodificacaoException
+import br.com.contador_presencial.domain.model.GeofenceStatus
 import br.com.contador_presencial.domain.model.Periodicidade
 import br.com.contador_presencial.domain.repository.ConfiguracaoRepository
 import br.com.contador_presencial.domain.repository.GeocodificacaoRepository
+import br.com.contador_presencial.domain.repository.GeofenceRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -68,7 +71,7 @@ class ConfigurationViewModelTest {
                 )
             val geocodingRepository = FakeGeocodificacaoRepository()
 
-            val viewModel = ConfigurationViewModel(repository, geocodingRepository)
+            val viewModel = ConfigurationViewModel(repository, geocodingRepository, FakeGeofenceRepository())
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
@@ -89,7 +92,7 @@ class ConfigurationViewModelTest {
         runTest(testDispatcher) {
             val repository = FakeConfiguracaoRepository()
             val geocodingRepository = FakeGeocodificacaoRepository()
-            val viewModel = ConfigurationViewModel(repository, geocodingRepository)
+            val viewModel = ConfigurationViewModel(repository, geocodingRepository, FakeGeofenceRepository())
             advanceUntilIdle()
 
             viewModel.onStreetChange("Rua Maracá")
@@ -108,7 +111,7 @@ class ConfigurationViewModelTest {
         runTest(testDispatcher) {
             val repository = FakeConfiguracaoRepository()
             val geocodingRepository = FakeGeocodificacaoRepository()
-            val viewModel = ConfigurationViewModel(repository, geocodingRepository)
+            val viewModel = ConfigurationViewModel(repository, geocodingRepository, FakeGeofenceRepository())
             advanceUntilIdle()
 
             viewModel.onStreetChange("")
@@ -155,7 +158,7 @@ class ConfigurationViewModelTest {
                 )
             val geocodingRepository = FakeGeocodificacaoRepository(result = null)
 
-            val viewModel = ConfigurationViewModel(repository, geocodingRepository)
+            val viewModel = ConfigurationViewModel(repository, geocodingRepository, FakeGeofenceRepository())
             advanceUntilIdle()
 
             viewModel.onStreetChange("Rua Nova")
@@ -185,154 +188,6 @@ class ConfigurationViewModelTest {
         }
 
     @Test
-    fun fetchCoordinatesExposesLoadingAndSuccessStatesAndPersistsUpdatedCoordinates() =
-        runTest(testDispatcher) {
-            val autorId = UUID.randomUUID()
-            val enderecoId = UUID.randomUUID()
-            val repository =
-                FakeConfiguracaoRepository(
-                    initialConfig =
-                        ConfiguracaoUsuario(
-                            autor = Autor(id = autorId, periodicidade = Periodicidade.MENSAL),
-                            endereco =
-                                Endereco(
-                                    id = enderecoId,
-                                    autorId = autorId,
-                                    rua = "Rua Maracá",
-                                    numero = 123,
-                                    complemento = "Bloco B",
-                                    bairro = "Tijuca",
-                                    cidade = "Rio de Janeiro",
-                                    uf = "RJ",
-                                ),
-                        ),
-                )
-            val gate = CompletableDeferred<Coordenadas?>()
-            val geocodingRepository = FakeGeocodificacaoRepository(deferred = gate)
-
-            val viewModel = ConfigurationViewModel(repository, geocodingRepository)
-            advanceUntilIdle()
-
-            viewModel.fetchCoordinates()
-            runCurrent()
-
-            assertEquals(GeocodingStatus.Loading, viewModel.uiState.value.geocodingStatus)
-
-            // Chamada duplicada enquanto a busca está em andamento deve ser ignorada
-            viewModel.fetchCoordinates()
-            runCurrent()
-            assertEquals(1, geocodingRepository.calls)
-
-            gate.complete(Coordenadas(latitude = -22.921234, longitude = -43.234567))
-            advanceUntilIdle()
-
-            val state = viewModel.uiState.value
-            assertEquals(GeocodingStatus.Success, state.geocodingStatus)
-            assertEquals(-22.921234, state.latitude)
-            assertEquals(-43.234567, state.longitude)
-            assertEquals(1, repository.saveCalls)
-
-            val savedEndereco = repository.currentConfig.endereco
-            assertEquals(enderecoId, savedEndereco?.id)
-            assertEquals("Bloco B", savedEndereco?.complemento)
-            assertEquals("Rua Maracá", savedEndereco?.rua)
-            assertEquals(-22.921234, savedEndereco?.latitude)
-            assertEquals(-43.234567, savedEndereco?.longitude)
-
-            // Nova ação para o mesmo endereço já resolvido não dispara requisição duplicada
-            viewModel.fetchCoordinates()
-            advanceUntilIdle()
-            assertEquals(1, geocodingRepository.calls)
-        }
-
-    @Test
-    fun fetchCoordinatesWithEmptyResultExposesNoResultsAndPreservesPreviousData() =
-        runTest(testDispatcher) {
-            val autorId = UUID.randomUUID()
-            val enderecoId = UUID.randomUUID()
-            val repository =
-                FakeConfiguracaoRepository(
-                    initialConfig =
-                        ConfiguracaoUsuario(
-                            autor = Autor(id = autorId, periodicidade = Periodicidade.SEMANAL),
-                            endereco =
-                                Endereco(
-                                    id = enderecoId,
-                                    autorId = autorId,
-                                    rua = "Rua Existente",
-                                    numero = 50,
-                                    bairro = "Centro",
-                                    cidade = "Rio de Janeiro",
-                                    uf = "RJ",
-                                    latitude = -22.90,
-                                    longitude = -43.17,
-                                ),
-                        ),
-                )
-            val geocodingRepository = FakeGeocodificacaoRepository(result = null)
-
-            val viewModel = ConfigurationViewModel(repository, geocodingRepository)
-            advanceUntilIdle()
-
-            viewModel.onStreetChange("Rua Inexistente")
-            viewModel.fetchCoordinates()
-            advanceUntilIdle()
-
-            val state = viewModel.uiState.value
-            assertEquals(GeocodingStatus.NoResults, state.geocodingStatus)
-            assertEquals("Rua Inexistente", state.street)
-            assertEquals(-22.90, state.latitude)
-            assertEquals(-43.17, state.longitude)
-            assertEquals(0, repository.saveCalls)
-            assertEquals(-22.90, repository.currentConfig.endereco?.latitude)
-            assertEquals(-43.17, repository.currentConfig.endereco?.longitude)
-        }
-
-    @Test
-    fun fetchCoordinatesFailureExposesErrorAndPreservesPreviousCoordinates() =
-        runTest(testDispatcher) {
-            val autorId = UUID.randomUUID()
-            val enderecoId = UUID.randomUUID()
-            val repository =
-                FakeConfiguracaoRepository(
-                    initialConfig =
-                        ConfiguracaoUsuario(
-                            autor = Autor(id = autorId, periodicidade = Periodicidade.SEMANAL),
-                            endereco =
-                                Endereco(
-                                    id = enderecoId,
-                                    autorId = autorId,
-                                    rua = "Rua Existente",
-                                    numero = 50,
-                                    bairro = "Centro",
-                                    cidade = "Rio de Janeiro",
-                                    uf = "RJ",
-                                    latitude = -22.90,
-                                    longitude = -43.17,
-                                ),
-                        ),
-                )
-            val geocodingRepository =
-                FakeGeocodificacaoRepository(
-                    exception = GeocodificacaoException("Falha de rede"),
-                )
-
-            val viewModel = ConfigurationViewModel(repository, geocodingRepository)
-            advanceUntilIdle()
-
-            viewModel.onStreetChange("Rua Sem Rede")
-            viewModel.fetchCoordinates()
-            advanceUntilIdle()
-
-            val state = viewModel.uiState.value
-            assertEquals(GeocodingStatus.Error, state.geocodingStatus)
-            assertEquals("Rua Sem Rede", state.street)
-            assertEquals(-22.90, state.latitude)
-            assertEquals(-43.17, state.longitude)
-            assertEquals(0, repository.saveCalls)
-        }
-
-    @Test
     fun saveStillPersistsConfigurationWhenGeocodingFails() =
         runTest(testDispatcher) {
             val repository = FakeConfiguracaoRepository()
@@ -340,7 +195,7 @@ class ConfigurationViewModelTest {
                 FakeGeocodificacaoRepository(
                     exception = GeocodificacaoException("Serviço indisponível"),
                 )
-            val viewModel = ConfigurationViewModel(repository, geocodingRepository)
+            val viewModel = ConfigurationViewModel(repository, geocodingRepository, FakeGeofenceRepository())
             advanceUntilIdle()
 
             viewModel.onStreetChange("Rua Maracá")
@@ -391,7 +246,7 @@ class ConfigurationViewModelTest {
                 FakeGeocodificacaoRepository(
                     exception = GeocodificacaoException("Serviço indisponível"),
                 )
-            val viewModel = ConfigurationViewModel(repository, geocodingRepository)
+            val viewModel = ConfigurationViewModel(repository, geocodingRepository, FakeGeofenceRepository())
             advanceUntilIdle()
 
             viewModel.onStreetChange("Rua Nova")
@@ -416,7 +271,7 @@ class ConfigurationViewModelTest {
             val repository = FakeConfiguracaoRepository()
             val gate = CompletableDeferred<Coordenadas?>()
             val geocodingRepository = FakeGeocodificacaoRepository(deferred = gate)
-            val viewModel = ConfigurationViewModel(repository, geocodingRepository)
+            val viewModel = ConfigurationViewModel(repository, geocodingRepository, FakeGeofenceRepository())
             advanceUntilIdle()
 
             viewModel.onStreetChange("Rua Maracá")
@@ -428,7 +283,6 @@ class ConfigurationViewModelTest {
 
             // Chamadas concorrentes antes da conclusão devem ser ignoradas
             viewModel.save()
-            viewModel.fetchCoordinates()
             runCurrent()
 
             assertTrue(viewModel.uiState.value.isSaving)
@@ -466,7 +320,7 @@ class ConfigurationViewModelTest {
         runTest(testDispatcher) {
             val repository = FakeConfiguracaoRepository()
             val geocodingRepository = FakeGeocodificacaoRepository(result = null)
-            val viewModel = ConfigurationViewModel(repository, geocodingRepository)
+            val viewModel = ConfigurationViewModel(repository, geocodingRepository, FakeGeofenceRepository())
             advanceUntilIdle()
 
             viewModel.onStreetChange("Rua Sem Cadastro")
@@ -491,7 +345,7 @@ class ConfigurationViewModelTest {
         }
 
     @Test
-    fun changingStateCodeTriggersNewGeocodingQueryOnFetchAndSave() =
+    fun changingStateCodeTriggersNewGeocodingQueryOnSave() =
         runTest(testDispatcher) {
             val autorId = UUID.randomUUID()
             val enderecoId = UUID.randomUUID()
@@ -524,23 +378,23 @@ class ConfigurationViewModelTest {
                         }
                     },
                 )
-            val viewModel = ConfigurationViewModel(repository, geocodingRepository)
+            val viewModel = ConfigurationViewModel(repository, geocodingRepository, FakeGeofenceRepository())
             advanceUntilIdle()
 
-            // Mesmo endereço incluindo UF não dispara nova consulta
-            viewModel.fetchCoordinates()
+            // Mesmo endereço incluindo UF não dispara nova consulta ao salvar
+            viewModel.save()
             advanceUntilIdle()
             assertEquals(0, geocodingRepository.calls)
-            assertEquals(GeocodingStatus.Success, viewModel.uiState.value.geocodingStatus)
+            assertEquals(1, repository.saveCalls)
 
-            // Alterar apenas a UF deve provocar nova consulta em fetchCoordinates()
+            // Alterar apenas a UF deve provocar nova consulta ao salvar
             viewModel.onStateChange("SP")
             assertEquals(GeocodingStatus.Idle, viewModel.uiState.value.geocodingStatus)
-            viewModel.fetchCoordinates()
+            viewModel.save()
             advanceUntilIdle()
 
             assertEquals(1, geocodingRepository.calls)
-            assertEquals(1, repository.saveCalls)
+            assertEquals(2, repository.saveCalls)
             assertEquals(-23.550520, viewModel.uiState.value.latitude)
             assertEquals(-46.633308, viewModel.uiState.value.longitude)
             assertEquals("SP", repository.currentConfig.endereco?.uf)
@@ -552,7 +406,7 @@ class ConfigurationViewModelTest {
 
             val state = viewModel.uiState.value
             assertEquals(2, geocodingRepository.calls)
-            assertEquals(2, repository.saveCalls)
+            assertEquals(3, repository.saveCalls)
             assertEquals(ConfigurationStatus.Saved, state.status)
             assertEquals(GeocodingStatus.Success, state.geocodingStatus)
             assertEquals(-19.916681, state.latitude)
@@ -563,42 +417,6 @@ class ConfigurationViewModelTest {
         }
 
     @Test
-    fun saveAfterFetchCoordinatesForSameAddressDoesNotRepeatGeocoding() =
-        runTest(testDispatcher) {
-            val repository = FakeConfiguracaoRepository()
-            val geocodingRepository =
-                FakeGeocodificacaoRepository(
-                    result = Coordenadas(latitude = -22.921234, longitude = -43.234567),
-                )
-            val viewModel = ConfigurationViewModel(repository, geocodingRepository)
-            advanceUntilIdle()
-
-            viewModel.onStreetChange("Rua Maracá")
-            viewModel.onNumberChange("123")
-            viewModel.onNeighborChange("Tijuca")
-            viewModel.onCityChange("Rio de Janeiro")
-            viewModel.onStateChange("RJ")
-            viewModel.fetchCoordinates()
-            advanceUntilIdle()
-
-            assertEquals(1, geocodingRepository.calls)
-            assertEquals(1, repository.saveCalls)
-
-            viewModel.onPeriodicidadeChange(Periodicidade.MENSAL)
-            viewModel.save()
-            advanceUntilIdle()
-
-            val state = viewModel.uiState.value
-            assertEquals(1, geocodingRepository.calls)
-            assertEquals(2, repository.saveCalls)
-            assertEquals(ConfigurationStatus.Saved, state.status)
-            assertEquals(GeocodingStatus.Success, state.geocodingStatus)
-            assertEquals(-22.921234, state.latitude)
-            assertEquals(-43.234567, state.longitude)
-            assertEquals(Periodicidade.MENSAL, repository.currentConfig.autor?.periodicidade)
-        }
-
-    @Test
     fun saveFailureExposesSaveErrorStatus() =
         runTest(testDispatcher) {
             val repository = FakeConfiguracaoRepository(failOnSave = true)
@@ -606,7 +424,7 @@ class ConfigurationViewModelTest {
                 FakeGeocodificacaoRepository(
                     result = Coordenadas(latitude = -22.92, longitude = -43.23),
                 )
-            val viewModel = ConfigurationViewModel(repository, geocodingRepository)
+            val viewModel = ConfigurationViewModel(repository, geocodingRepository, FakeGeofenceRepository())
             advanceUntilIdle()
 
             viewModel.onStreetChange("Rua Maracá")
@@ -620,6 +438,69 @@ class ConfigurationViewModelTest {
             val state = viewModel.uiState.value
             assertFalse(state.isSaving)
             assertEquals(ConfigurationStatus.SaveError, state.status)
+        }
+
+    @Test
+    fun saveWithInvalidGeofenceRadiusReportsValidationError() =
+        runTest(testDispatcher) {
+            val repository = FakeConfiguracaoRepository()
+            val geocodingRepository = FakeGeocodificacaoRepository()
+            val geofenceRepository = FakeGeofenceRepository()
+            val viewModel = ConfigurationViewModel(repository, geocodingRepository, geofenceRepository)
+            advanceUntilIdle()
+
+            viewModel.onStreetChange("Rua Maracá")
+            viewModel.onNumberChange("123")
+            viewModel.onNeighborChange("Tijuca")
+            viewModel.onCityChange("Rio de Janeiro")
+            viewModel.onStateChange("RJ")
+            viewModel.onGeofenceRadiusChange("20")
+            viewModel.save()
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertEquals(ConfigurationStatus.ValidationError, state.status)
+            assertEquals(
+                ConfigurationValidationError.InvalidGeofenceRadius,
+                state.fieldErrors[ConfigurationField.GEOFENCE_RADIUS],
+            )
+            assertEquals(0, repository.saveCalls)
+        }
+
+    @Test
+    fun saveSyncsGeofenceWithUpdatedCoordinatesAndRadius() =
+        runTest(testDispatcher) {
+            val repository = FakeConfiguracaoRepository()
+            val geocodingRepository =
+                FakeGeocodificacaoRepository(
+                    result = Coordenadas(latitude = -22.921234, longitude = -43.234567),
+                )
+            val geofenceRepository = FakeGeofenceRepository()
+            val viewModel = ConfigurationViewModel(repository, geocodingRepository, geofenceRepository)
+            advanceUntilIdle()
+
+            // Na inicialização sem endereço salvo, sincroniza com null
+            assertEquals(1, geofenceRepository.syncCalls.size)
+            assertEquals(GeofenceStatus.NoCoordinates, viewModel.uiState.value.geofenceStatus)
+
+            viewModel.onStreetChange("Rua Maracá")
+            viewModel.onNumberChange("123")
+            viewModel.onNeighborChange("Tijuca")
+            viewModel.onCityChange("Rio de Janeiro")
+            viewModel.onStateChange("RJ")
+            viewModel.onGeofenceRadiusChange("250")
+            viewModel.save()
+            advanceUntilIdle()
+
+            assertEquals(2, geofenceRepository.syncCalls.size)
+            val syncedEndereco = geofenceRepository.syncCalls.last()
+            assertEquals(-22.921234, syncedEndereco?.latitude)
+            assertEquals(-43.234567, syncedEndereco?.longitude)
+            assertEquals(250f, syncedEndereco?.raioMetros)
+            assertEquals(
+                GeofenceStatus.Active(-22.921234, -43.234567, 250f),
+                viewModel.uiState.value.geofenceStatus,
+            )
         }
 }
 
@@ -693,5 +574,31 @@ private class FakeConfiguracaoRepository(
             currentConfig = currentConfig.copy(endereco = null)
             stateFlow.value = currentConfig
         }
+    }
+}
+
+private class FakeGeofenceRepository : GeofenceRepository {
+    private val _status = MutableStateFlow<GeofenceStatus>(GeofenceStatus.NoCoordinates)
+    override val status: StateFlow<GeofenceStatus> = _status
+    val syncCalls = mutableListOf<Endereco?>()
+
+    override fun hasFineLocationPermission(): Boolean = true
+
+    override fun hasBackgroundLocationPermission(): Boolean = true
+
+    override suspend fun syncGeofence(endereco: Endereco?): GeofenceStatus {
+        syncCalls.add(endereco)
+        val nextStatus =
+            if (endereco?.latitude != null && endereco.longitude != null) {
+                GeofenceStatus.Active(
+                    latitude = endereco.latitude,
+                    longitude = endereco.longitude,
+                    radiusMeters = endereco.raioMetros,
+                )
+            } else {
+                GeofenceStatus.NoCoordinates
+            }
+        _status.value = nextStatus
+        return nextStatus
     }
 }

@@ -10,15 +10,15 @@
     <string name="neighbor_office_address_label">Bairro</string>
     <string name="city_office_address_label">Cidade</string>
     <string name="state_office_address_label">UF</string>
+    <string name="geofence_radius_label">Raio da cerca virtual (metros)</string>
 
     <string name="street_office_placeholder">Ex: Rua Maracá</string>
     <string name="number_office_placeholder">Ex: 123</string>
     <string name="neighbor_office_placeholder">Ex: Tijuca</string>
     <string name="city_office_placeholder">Rio de Janeiro</string>
     <string name="state_office_placeholder">RJ</string>
+    <string name="geofence_radius_placeholder">Ex: 100</string>
 
-    <string name="fetch_coordinates">Buscar coordenadas</string>
-    <string name="fetching_coordinates">Buscando coordenadas…</string>
     <string name="geocoding_loading">Consultando coordenadas do endereço…</string>
     <string name="geocoding_success">Coordenadas obtidas com sucesso</string>
     <string name="geocoding_no_results">Nenhum resultado encontrado para o endereço informado</string>
@@ -26,6 +26,27 @@
     <string name="coordinates_saved_label">Coordenadas do endereço</string>
     <string name="coordinates_value">Latitude: %1$.6f | Longitude: %2$.6f</string>
     <string name="osm_attribution">Dados © OpenStreetMap contributors (ODbL)</string>
+
+    <string name="geofence_status_no_coordinates_title">Cerca virtual inativa</string>
+    <string name="geofence_status_no_coordinates_description">Configure e salve o endereço do trabalho para ativar o registro automático de presença.</string>
+    <string name="geofence_configure_address_action">Configurar endereço</string>
+    <string name="geofence_status_missing_foreground_title">Permissão de localização necessária</string>
+    <string name="geofence_status_missing_foreground_description">Conceda acesso à localização precisa para detectar automaticamente sua entrada no local de trabalho.</string>
+    <string name="geofence_grant_location_action">Permitir localização</string>
+    <string name="geofence_status_missing_background_title">Permissão em segundo plano necessária</string>
+    <string name="geofence_status_missing_background_description">Para contabilizar sua presença mesmo com o aplicativo fechado, selecione \"Permitir o tempo todo\" nas permissões de localização.</string>
+    <string name="geofence_grant_background_action">Permitir o tempo todo</string>
+    <string name="geofence_open_settings_action">Abrir configurações</string>
+    <string name="geofence_status_active_title">Monitoramento automático ativo</string>
+    <string name="geofence_status_active_radius">Raio monitorado: %1$d m (máx. 1 presença por dia)</string>
+    <string name="geofence_status_error_title">Falha ao ativar cerca virtual</string>
+    <string name="geofence_error_not_available">Serviço de localização indisponível no dispositivo no momento.</string>
+    <string name="geofence_error_permission_denied">Permissão de localização insuficiente para monitorar a cerca virtual.</string>
+    <string name="geofence_error_play_services">Não foi possível registrar a cerca virtual no Google Play Services.</string>
+    <string name="geofence_error_unknown">Erro inesperado ao sincronizar a cerca virtual.</string>
+    <string name="geofence_retry_action">Tentar novamente</string>
+    <string name="last_auto_visit_label">Último registro: %1$s</string>
+    <string name="no_visits_recorded_yet">Nenhuma presença registrada até o momento</string>
 
     <string name="target_períodos_label">Período de contagem</string>
     <string name="period_weekly">Semanal</string>
@@ -36,6 +57,7 @@
     <string name="validation_required_field">Campo obrigatório</string>
     <string name="validation_invalid_number">Informe um número válido maior que zero</string>
     <string name="validation_invalid_uf">Informe a UF com 2 letras</string>
+    <string name="validation_invalid_geofence_radius">Informe um raio entre 50 e 10.000 metros</string>
     <string name="configuration_saved_success">Configurações salvas com sucesso</string>
     <string name="configuration_save_error">Não foi possível salvar as configurações</string>
     <string name="configuration_load_error">Não foi possível carregar as configurações salvas</string>

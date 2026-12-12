@@ -25,7 +25,10 @@ import kotlin.time.Duration
             onDelete = ForeignKey.CASCADE,
         ),
     ],
-    indices = [Index(value = ["endereco_id"])],
+    indices = [
+        Index(value = ["endereco_id"]),
+        Index(value = ["data_visita"], unique = true),
+    ],
 )
 data class HistoricoVisitasEntity(
     @PrimaryKey
@@ -33,6 +36,10 @@ data class HistoricoVisitasEntity(
     val id: UUID,
     @ColumnInfo(name = "endereco_id")
     val enderecoId: UUID? = null,
+    @ColumnInfo(name = "data_visita")
+    val dataVisita: String,
     @ColumnInfo(name = "horas")
     val horas: Duration,
+    @ColumnInfo(name = "registrado_em_millis")
+    val registradoEmMillis: Long = 0L,
 )

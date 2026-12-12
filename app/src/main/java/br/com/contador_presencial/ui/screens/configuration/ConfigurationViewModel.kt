@@ -11,6 +11,7 @@ import br.com.contador_presencial.domain.model.Endereco
 import br.com.contador_presencial.domain.model.Periodicidade
 import br.com.contador_presencial.domain.repository.ConfiguracaoRepository
 import br.com.contador_presencial.domain.repository.GeocodificacaoRepository
+import br.com.contador_presencial.domain.repository.GeofenceRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,13 +21,20 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 
 /**
- * ViewModel responsável por carregar, geocodificar, validar e persistir as configurações do usuário.
+ * ViewModel responsável por carregar, geocodificar, validar, persistir as configurações
+ * do usuário e sincronizar a cerca virtual com as coordenadas salvas.
  */
 class ConfigurationViewModel(
     private val configuracaoRepository: ConfiguracaoRepository,
     private val geocodificacaoRepository: GeocodificacaoRepository,
+    private val geofenceRepository: GeofenceRepository,
 ) : ViewModel() {
-    private val _uiState = MutableStateFlow(ConfigurationUiState())
+    private val _uiState =
+        MutableStateFlow(
+            ConfigurationUiState(
+                geofenceStatus = geofenceRepository.status.value,
+            ),
+        )
     val uiState: StateFlow<ConfigurationUiState> = _uiState.asStateFlow()
 
     private var persistedAutorId: UUID? = null
@@ -34,11 +42,27 @@ class ConfigurationViewModel(
     private var persistedComplemento: String? = null
     private var persistedLatitude: Double? = null
     private var persistedLongitude: Double? = null
+    private var persistedEndereco: Endereco? = null
     private var hasUserEdited: Boolean = false
     private var lastResolvedAddressKey: String? = null
 
     init {
+        observeGeofenceStatus()
         loadConfiguration()
+    }
+
+    private fun observeGeofenceStatus() {
+        viewModelScope.launch {
+            geofenceRepository.status.collect { geofenceStatus ->
+                _uiState.update { current ->
+                    if (current.geofenceStatus == geofenceStatus) {
+                        current
+                    } else {
+                        current.copy(geofenceStatus = geofenceStatus)
+                    }
+                }
+            }
+        }
     }
 
     private fun loadConfiguration() {
@@ -50,6 +74,7 @@ class ConfigurationViewModel(
                 persistedComplemento = endereco?.complemento
                 persistedLatitude = endereco?.latitude
                 persistedLongitude = endereco?.longitude
+                persistedEndereco = endereco
 
                 if (endereco != null && endereco.latitude != null && endereco.longitude != null) {
                     lastResolvedAddressKey =
@@ -61,6 +86,8 @@ class ConfigurationViewModel(
                             state = endereco.uf,
                         )
                 }
+
+                geofenceRepository.syncGeofence(endereco)
 
                 _uiState.update { current ->
                     if (hasUserEdited) {
@@ -76,6 +103,9 @@ class ConfigurationViewModel(
                             neighbor = endereco?.bairro ?: current.neighbor,
                             city = endereco?.cidade ?: current.city,
                             state = endereco?.uf ?: current.state,
+                            geofenceRadiusMeters =
+                                endereco?.raioMetros?.toInt()?.toString()
+                                    ?: current.geofenceRadiusMeters,
                             periodicidade = autor?.periodicidade ?: current.periodicidade,
                             latitude = endereco?.latitude,
                             longitude = endereco?.longitude,
@@ -158,6 +188,18 @@ class ConfigurationViewModel(
         }
     }
 
+    fun onGeofenceRadiusChange(value: String) {
+        if (!value.all { it.isDigit() }) return
+        hasUserEdited = true
+        _uiState.update { current ->
+            current.copy(
+                geofenceRadiusMeters = value,
+                fieldErrors = current.fieldErrors - ConfigurationField.GEOFENCE_RADIUS,
+                status = ConfigurationStatus.Idle,
+            )
+        }
+    }
+
     fun onPeriodicidadeChange(periodicidade: Periodicidade) {
         hasUserEdited = true
         _uiState.update { current ->
@@ -168,126 +210,24 @@ class ConfigurationViewModel(
         }
     }
 
+    fun refreshGeofence() {
+        viewModelScope.launch {
+            try {
+                geofenceRepository.syncGeofence(persistedEndereco)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                // O estado de erro já é exposto pelo GeofenceRepository.
+            }
+        }
+    }
+
     fun consumeStatus() {
         _uiState.update { current ->
             if (current.status == ConfigurationStatus.Idle) {
                 current
             } else {
                 current.copy(status = ConfigurationStatus.Idle)
-            }
-        }
-    }
-
-    fun fetchCoordinates() {
-        val current = _uiState.value
-        if (current.isLoading || current.isSaving || current.geocodingStatus == GeocodingStatus.Loading) {
-            return
-        }
-
-        val addressErrors = validateAddressForGeocoding(current)
-        if (addressErrors.isNotEmpty()) {
-            _uiState.update {
-                it.copy(
-                    fieldErrors = (it.fieldErrors - GEOCODING_FIELDS) + addressErrors,
-                    status = ConfigurationStatus.ValidationError,
-                )
-            }
-            return
-        }
-
-        val normalizedStreet = current.street.trim()
-        val parsedNumber = current.number.trim().toInt()
-        val normalizedNeighbor = current.neighbor.trim()
-        val normalizedCity = current.city.trim()
-        val normalizedState = current.state.trim().uppercase()
-        val addressKey =
-            buildAddressKey(
-                street = normalizedStreet,
-                number = parsedNumber.toString(),
-                neighbor = normalizedNeighbor,
-                city = normalizedCity,
-                state = normalizedState,
-            )
-
-        if (addressKey == lastResolvedAddressKey && persistedLatitude != null && persistedLongitude != null) {
-            _uiState.update {
-                it.copy(
-                    latitude = persistedLatitude,
-                    longitude = persistedLongitude,
-                    geocodingStatus = GeocodingStatus.Success,
-                )
-            }
-            return
-        }
-
-        val queryEndereco =
-            Endereco(
-                id = persistedEnderecoId ?: UUID.randomUUID(),
-                autorId = persistedAutorId,
-                rua = normalizedStreet,
-                numero = parsedNumber,
-                complemento = persistedComplemento,
-                bairro = normalizedNeighbor,
-                cidade = normalizedCity,
-                uf = normalizedState,
-                latitude = persistedLatitude,
-                longitude = persistedLongitude,
-            )
-
-        _uiState.update {
-            it.copy(
-                geocodingStatus = GeocodingStatus.Loading,
-                fieldErrors = it.fieldErrors - GEOCODING_FIELDS,
-            )
-        }
-
-        viewModelScope.launch {
-            when (val result = lookupCoordinates(queryEndereco)) {
-                is GeocodingLookupResult.Success -> {
-                    val coordenadas = result.coordenadas
-                    persistedLatitude = coordenadas.latitude
-                    persistedLongitude = coordenadas.longitude
-                    lastResolvedAddressKey = addressKey
-
-                    persistUpdatedCoordinatesIfValid(
-                        street = normalizedStreet,
-                        number = parsedNumber,
-                        neighbor = normalizedNeighbor,
-                        city = normalizedCity,
-                        state = normalizedState,
-                        periodicidade = _uiState.value.periodicidade,
-                        latitude = coordenadas.latitude,
-                        longitude = coordenadas.longitude,
-                    )
-
-                    _uiState.update { state ->
-                        state.copy(
-                            latitude = coordenadas.latitude,
-                            longitude = coordenadas.longitude,
-                            geocodingStatus = GeocodingStatus.Success,
-                        )
-                    }
-                }
-
-                GeocodingLookupResult.NoResults -> {
-                    _uiState.update { state ->
-                        state.copy(
-                            latitude = persistedLatitude,
-                            longitude = persistedLongitude,
-                            geocodingStatus = GeocodingStatus.NoResults,
-                        )
-                    }
-                }
-
-                GeocodingLookupResult.Error -> {
-                    _uiState.update { state ->
-                        state.copy(
-                            latitude = persistedLatitude,
-                            longitude = persistedLongitude,
-                            geocodingStatus = GeocodingStatus.Error,
-                        )
-                    }
-                }
             }
         }
     }
@@ -308,6 +248,7 @@ class ConfigurationViewModel(
         }
 
         val parsedNumber = current.number.trim().toInt()
+        val parsedRadius = current.geofenceRadiusMeters.trim().toFloat()
         val normalizedStreet = current.street.trim()
         val normalizedNeighbor = current.neighbor.trim()
         val normalizedCity = current.city.trim()
@@ -323,8 +264,8 @@ class ConfigurationViewModel(
 
         val shouldGeocode =
             addressKey != lastResolvedAddressKey ||
-                    persistedLatitude == null ||
-                    persistedLongitude == null
+                persistedLatitude == null ||
+                persistedLongitude == null
 
         val autorId = persistedAutorId ?: UUID.randomUUID()
         val enderecoId = persistedEnderecoId ?: UUID.randomUUID()
@@ -346,6 +287,7 @@ class ConfigurationViewModel(
                 uf = normalizedState,
                 latitude = persistedLatitude,
                 longitude = persistedLongitude,
+                raioMetros = parsedRadius,
             )
 
         _uiState.update {
@@ -389,18 +331,22 @@ class ConfigurationViewModel(
                 )
 
             try {
-                val saved = configuracaoRepository.saveConfiguracao(
-                    autor = autor,
-                    endereco = enderecoToSave
-                )
+                val saved =
+                    configuracaoRepository.saveConfiguracao(
+                        autor = autor,
+                        endereco = enderecoToSave,
+                    )
                 persistedAutorId = saved.autor?.id ?: autorId
                 persistedEnderecoId = saved.endereco?.id ?: enderecoId
                 persistedComplemento = saved.endereco?.complemento
                 persistedLatitude = saved.endereco?.latitude
                 persistedLongitude = saved.endereco?.longitude
+                persistedEndereco = saved.endereco ?: enderecoToSave
                 if (resolvedAddressKey != null && persistedLatitude != null && persistedLongitude != null) {
                     lastResolvedAddressKey = resolvedAddressKey
                 }
+
+                val nextGeofenceStatus = geofenceRepository.syncGeofence(persistedEndereco)
 
                 _uiState.update { state ->
                     state.copy(
@@ -409,9 +355,11 @@ class ConfigurationViewModel(
                         neighbor = normalizedNeighbor,
                         city = normalizedCity,
                         state = normalizedState,
+                        geofenceRadiusMeters = parsedRadius.toInt().toString(),
                         latitude = persistedLatitude,
                         longitude = persistedLongitude,
                         geocodingStatus = nextGeocodingStatus,
+                        geofenceStatus = nextGeofenceStatus,
                         isSaving = false,
                         status = ConfigurationStatus.Saved,
                     )
@@ -446,49 +394,6 @@ class ConfigurationViewModel(
             GeocodingLookupResult.Error
         }
 
-    private suspend fun persistUpdatedCoordinatesIfValid(
-        street: String,
-        number: Int,
-        neighbor: String,
-        city: String,
-        state: String,
-        periodicidade: Periodicidade,
-        latitude: Double,
-        longitude: Double,
-    ) {
-        if (state.length != 2 || !state.all(Char::isLetter)) return
-
-        val autorId = persistedAutorId ?: UUID.randomUUID()
-        val enderecoId = persistedEnderecoId ?: UUID.randomUUID()
-        val autor = Autor(id = autorId, periodicidade = periodicidade)
-        val endereco =
-            Endereco(
-                id = enderecoId,
-                autorId = autorId,
-                rua = street,
-                numero = number,
-                complemento = persistedComplemento,
-                bairro = neighbor,
-                cidade = city,
-                uf = state,
-                latitude = latitude,
-                longitude = longitude,
-            )
-
-        try {
-            val saved = configuracaoRepository.saveConfiguracao(autor = autor, endereco = endereco)
-            persistedAutorId = saved.autor?.id ?: autorId
-            persistedEnderecoId = saved.endereco?.id ?: enderecoId
-            persistedComplemento = saved.endereco?.complemento
-            persistedLatitude = saved.endereco?.latitude ?: latitude
-            persistedLongitude = saved.endereco?.longitude ?: longitude
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (_: Exception) {
-            // Mantém as coordenadas em memória para persistência na tentativa de salvamento.
-        }
-    }
-
     private fun resetGeocodingStatusIfNotLoading(status: GeocodingStatus): GeocodingStatus =
         if (status == GeocodingStatus.Loading) {
             status
@@ -508,9 +413,7 @@ class ConfigurationViewModel(
                 part.trim().replace(WHITESPACE_REGEX, " ").lowercase()
             }
 
-    private fun validateAddressForGeocoding(
-        state: ConfigurationUiState,
-    ): Map<ConfigurationField, ConfigurationValidationError> {
+    private fun validate(state: ConfigurationUiState): Map<ConfigurationField, ConfigurationValidationError> {
         val errors = mutableMapOf<ConfigurationField, ConfigurationValidationError>()
 
         if (state.street.isBlank()) {
@@ -535,17 +438,24 @@ class ConfigurationViewModel(
             errors[ConfigurationField.CITY] = ConfigurationValidationError.Required
         }
 
-        return errors
-    }
-
-    private fun validate(state: ConfigurationUiState): Map<ConfigurationField, ConfigurationValidationError> {
-        val errors = validateAddressForGeocoding(state).toMutableMap()
-
         val trimmedState = state.state.trim()
         if (trimmedState.isEmpty()) {
             errors[ConfigurationField.STATE] = ConfigurationValidationError.Required
         } else if (trimmedState.length != 2 || !trimmedState.all(Char::isLetter)) {
             errors[ConfigurationField.STATE] = ConfigurationValidationError.InvalidStateCode
+        }
+
+        val trimmedRadius = state.geofenceRadiusMeters.trim()
+        if (trimmedRadius.isEmpty()) {
+            errors[ConfigurationField.GEOFENCE_RADIUS] = ConfigurationValidationError.Required
+        } else {
+            val radiusValue = trimmedRadius.toFloatOrNull()
+            if (radiusValue == null ||
+                radiusValue < Endereco.MIN_GEOFENCE_RADIUS_METERS ||
+                radiusValue > Endereco.MAX_GEOFENCE_RADIUS_METERS
+            ) {
+                errors[ConfigurationField.GEOFENCE_RADIUS] = ConfigurationValidationError.InvalidGeofenceRadius
+            }
         }
 
         return errors
@@ -561,23 +471,18 @@ class ConfigurationViewModel(
 
     companion object {
         private val WHITESPACE_REGEX = Regex("\\s+")
-        private val GEOCODING_FIELDS =
-            setOf(
-                ConfigurationField.STREET,
-                ConfigurationField.NUMBER,
-                ConfigurationField.NEIGHBOR,
-                ConfigurationField.CITY,
-            )
 
         fun provideFactory(
             configuracaoRepository: ConfiguracaoRepository,
             geocodificacaoRepository: GeocodificacaoRepository,
+            geofenceRepository: GeofenceRepository,
         ): ViewModelProvider.Factory =
             viewModelFactory {
                 initializer {
                     ConfigurationViewModel(
                         configuracaoRepository = configuracaoRepository,
                         geocodificacaoRepository = geocodificacaoRepository,
+                        geofenceRepository = geofenceRepository,
                     )
                 }
             }

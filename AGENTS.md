@@ -30,7 +30,8 @@ This document provides architectural standards, development conventions, and ope
 | **Navigation** | Jetpack Navigation Compose `2.10.2` | Type-safe navigation with Kotlinx Serialization |
 | **Serialization** | `kotlinx-serialization-json` `1.7.3` + Kotlin Serialization plugin `2.2.10` | Type-safe route arguments, DTOs & data models |
 | **Networking** | Retrofit `3.0.0`, `converter-kotlinx-serialization` `3.0.0`, OkHttp `5.5.1` | Nominatim (OpenStreetMap) geocoding API client |
-| **Persistence** | Room `2.8.5` (`room-runtime`, `room-ktx`, `room-compiler`, `room-testing`) | Local SQLite database with KSP `2.3.14` and schema export (`app/schemas`) |
+| **Geofencing & Location** | Google Play Services Location `21.4.0` (`play-services-location`), `kotlinx-coroutines-play-services` `1.11.0` | Local circular geofencing (`GeofencingClient`) with coroutine `Task.await()` |
+| **Persistence** | Room `2.8.5` (`room-runtime`, `room-ktx`, `room-compiler`, `room-testing`) | Local SQLite database (`DATABASE_VERSION = 2` with `MIGRATION_1_2`) with KSP `2.3.14` and schema export (`app/schemas`) |
 | **Lifecycle & ViewModel** | AndroidX Lifecycle `2.11.1` (`lifecycle-viewmodel-compose`, `lifecycle-runtime-compose`, `lifecycle-viewmodel-ktx`) | UDF state management with `ViewModel` and `StateFlow` |
 | **Testing** | JUnit `4.13.2`, `kotlinx-coroutines-test` `1.11.0`, Room Testing `2.8.5`, OkHttp `mockwebserver3` `5.5.1` | JVM unit tests (with MockWebServer) and instrumented Room DAO tests |
 
@@ -51,44 +52,55 @@ contador_presencial/
 │   └── wrapper/                          # Gradle wrapper binaries and properties (9.8.2)
 └── app/
     ├── build.gradle.kts                  # App module configuration, plugins, and dependencies
-    ├── schemas/                          # Exported Room database schemas for migrations
+    ├── schemas/                          # Exported Room database schemas (v1, v2) for migrations
     └── src/
         ├── main/
-        │   ├── AndroidManifest.xml       # App manifest, Application, MainActivity, backup rules
+        │   ├── AndroidManifest.xml       # App manifest, permissions (INTERNET, location, BOOT_COMPLETED), receivers
         │   ├── keepRules/
         │   │   └── rules.keep            # AGP 9 combined R8 keep rules
         │   ├── java/br/com/contador_presencial/
-        │   │   ├── ContadorPresencialApplication.kt # Application entry point & AppContainer
+        │   │   ├── ContadorPresencialApplication.kt # Application entry point, AppContainer & geofence sync startup
         │   │   ├── MainActivity.kt       # Single activity entry point
         │   │   ├── data/
         │   │   │   ├── local/
         │   │   │   │   ├── converter/RoomTypeConverters.kt # UUID, Periodicidade, Duration converters
         │   │   │   │   ├── dao/          # AutorDao, EnderecoDao, HistoricoVisitasDao
-        │   │   │   │   ├── database/AppDatabase.kt # Room database definition & singleton
+        │   │   │   │   ├── database/AppDatabase.kt # Room database definition (v2), MIGRATION_1_2 & singleton
         │   │   │   │   └── entity/       # AutorEntity, EnderecoEntity, HistoricoVisitasEntity
         │   │   │   ├── mapper/DataMappers.kt # Entity <-> Domain model mappers
         │   │   │   ├── remote/
         │   │   │   │   ├── api/NominatimApi.kt # Retrofit interface for Nominatim /search
         │   │   │   │   ├── dto/NominatimPlaceDto.kt # @Serializable Nominatim response DTO
         │   │   │   │   └── NominatimClientFactory.kt # OkHttp (User-Agent) & Retrofit builder
-        │   │   │   └── repository/       # ConfiguracaoRepositoryImpl, GeocodificacaoRepositoryImpl, HistoricoVisitasRepositoryImpl
+        │   │   │   └── repository/       # ConfiguracaoRepositoryImpl, GeocodificacaoRepositoryImpl, GeofenceRepositoryImpl, HistoricoVisitasRepositoryImpl
         │   │   ├── di/
-        │   │   │   └── AppContainer.kt   # Manual dependency injection container
+        │   │   │   └── AppContainer.kt   # Manual dependency injection container & geofence sync observer
         │   │   ├── domain/
-        │   │   │   ├── model/            # Autor, Coordenadas, Endereco, GeocodificacaoException, HistoricoVisitas, ConfiguracaoUsuario, Periodicidade
-        │   │   │   └── repository/       # ConfiguracaoRepository, GeocodificacaoRepository, HistoricoVisitasRepository
+        │   │   │   ├── model/            # Autor, Coordenadas, Endereco, GeocodificacaoException, GeofenceStatus, HistoricoVisitas, ConfiguracaoUsuario, Periodicidade
+        │   │   │   ├── repository/       # ConfiguracaoRepository, GeocodificacaoRepository, GeofenceRepository, HistoricoVisitasRepository
+        │   │   │   └── util/             # DateFormatters (API 24+ ISO/display date formatting)
+        │   │   ├── geofence/
+        │   │   │   ├── BootCompletedReceiver.kt      # Re-syncs geofence after device reboot / package replace
+        │   │   │   ├── GeofenceBroadcastReceiver.kt  # Handles GEOFENCE_TRANSITION_ENTER via goAsync() + Dispatchers.IO
+        │   │   │   ├── GeofenceClientGateway.kt      # GeofencingClient wrapper & mutable PendingIntent
+        │   │   │   ├── GeofenceConstants.kt          # Geofence ID, action & responsiveness constants
+        │   │   │   ├── GeofenceTransitionHandler.kt  # Pure Kotlin daily-deduplicated enter transition processor
+        │   │   │   └── LocationPermissionChecker.kt  # Fine & background location permission checker
         │   │   ├── navigation/
         │   │   │   ├── Routes.kt         # Type-safe navigation routes (@Serializable)
         │   │   │   └── AppNavHost.kt     # AppNavHost definition wiring routes and screens
         │   │   └── ui/
+        │   │       ├── components/
+        │   │       │   ├── GeofencePermissionHandler.kt # Compose runtime permission & ON_RESUME lifecycle handler
+        │   │       │   └── GeofenceStatusCard.kt        # Reusable Material 3 geofence status & action card
         │   │       ├── screens/
         │   │       │   ├── configuration/
         │   │       │   │   ├── ConfigurationScreen.kt    # Configuration screen (Stateful & Stateless)
-        │   │       │   │   ├── ConfigurationUiState.kt   # UI state, validation, geocoding & status models
+        │   │       │   │   ├── ConfigurationUiState.kt   # UI state, validation, geocoding, geofence & status models
         │   │       │   │   └── ConfigurationViewModel.kt # ViewModel & ViewModelProvider.Factory
         │   │       │   └── home/
         │   │       │       ├── ContadorScreen.kt         # Home counter screen (Stateful & Stateless)
-        │   │       │       └── ContadorViewModel.kt      # Home counter ViewModel & Factory
+        │   │       │       └── ContadorViewModel.kt      # Home counter ViewModel, ContadorUiState & Factory
         │   │       └── theme/
         │   │           ├── Color.kt      # Material 3 color definitions (Dark & Light schemes)
         │   │           ├── Theme.kt      # Theme wrapper with dynamic color support (Android 12+)
@@ -154,10 +166,16 @@ contador_presencial/
   - Keep `exportSchema = true` in `AppDatabase` (`app/schemas/`) and define explicit `Migration` or `@AutoMigration` strategies when bumping `DATABASE_VERSION`.
 - **Geocoding & Remote API (Nominatim / OpenStreetMap):**
   - Keep Retrofit interfaces, OkHttp configuration (`NominatimClientFactory`), and `@Serializable` DTOs isolated in `data/remote/`. Expose only domain types (`Coordenadas`, `GeocodificacaoException`) from `GeocodificacaoRepository`.
-  - Send an identifiable `User-Agent` header containing app name, version (`BuildConfig.VERSION_NAME`, enabled via `buildFeatures { buildConfig = true }`), and project contact URL; declare `android.permission.INTERNET` only (never request device location permissions).
-  - Trigger geocoding exclusively on explicit user actions: the **Buscar coordenadas** button (`fetchCoordinates()`) or **Salvar** (`save()`, automatically when the normalized address key including street, number, neighborhood, city, and `uf` has changed or no coordinates are saved yet).
-  - Share a single suspending lookup helper (`lookupCoordinates`) returning an explicit result (`Success`, `NoResults`, `Error`) without spawning extra coroutines or persisting on its own: `fetchCoordinates()` handles the explicit button flow, while `save()` validates first, awaits the lookup when needed, and persists address + coordinates in a single repository call.
+  - Send an identifiable `User-Agent` header containing app name, version (`BuildConfig.VERSION_NAME`, enabled via `buildFeatures { buildConfig = true }`), and project contact URL.
+  - Trigger geocoding exclusively when saving (**Salvar** / `save()`), automatically when the normalized address key including street, number, neighborhood, city, and `uf` has changed or no coordinates are saved yet.
+  - Use a suspending lookup helper (`lookupCoordinates`) returning an explicit result (`Success`, `NoResults`, `Error`) without spawning extra coroutines or persisting on its own; `save()` validates first, awaits the lookup when needed, and persists address + coordinates in a single repository call.
   - Prevent concurrent geocoding/saving operations, avoid duplicate same-address queries, continue persisting on `NoResults` or `Error` while preserving previously saved coordinates, validate finite coordinate ranges (`[-90, 90]` / `[-180, 180]`), propagate `CancellationException`, and display OpenStreetMap attribution (`© OpenStreetMap contributors (ODbL)`) when showing coordinates.
+- **Geofencing & Automatic Daily Attendance:**
+  - Isolate `GeofencingClient` and `PendingIntent` construction in `geofence/GeofenceClientGateway.kt` and permission checks in `geofence/LocationPermissionChecker.kt`, exposing `GeofenceRepository` (`GeofenceStatus`) to ViewModels/UI.
+  - Synchronize geofence registration on app startup (`ContadorPresencialApplication.onCreate()`), on saved configuration/coordinate/radius changes, after `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED` (`BootCompletedReceiver`), and when returning from permission prompts/settings (`ON_RESUME`). Always remove active geofences when no valid coordinates are saved.
+  - Request `ACCESS_FINE_LOCATION` + `ACCESS_COARSE_LOCATION` first, and request `ACCESS_BACKGROUND_LOCATION` separately on Android 10+ (API 29+) only after foreground precise location is granted, with an app-settings fallback so denied permissions never break the UI.
+  - Handle `Geofence.GEOFENCE_TRANSITION_ENTER` in non-exported `GeofenceBroadcastReceiver` using `goAsync()` + `Dispatchers.IO` -> `GeofenceTransitionHandler` -> `HistoricoVisitasRepository.registrarPresencaDiaria`.
+  - Enforce **at most 1 presence per day** at both repository (`Mutex` + `existsByDataVisita` inside `database.withTransaction`) and SQLite schema (`UNIQUE` index on `historico_visitas.data_visita`) levels, as well as distinct-date aggregation in `ContadorViewModel`.
 
 ---
 

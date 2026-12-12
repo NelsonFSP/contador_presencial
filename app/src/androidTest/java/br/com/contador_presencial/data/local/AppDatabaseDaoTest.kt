@@ -82,7 +82,9 @@ class AppDatabaseDaoTest {
                 HistoricoVisitasEntity(
                     id = UUID.randomUUID(),
                     enderecoId = endereco1.id,
+                    dataVisita = "2026-12-11",
                     horas = 8.hours + 15.minutes,
+                    registradoEmMillis = 1_000L,
                 )
             historicoDao.insert(visita1)
             assertEquals(visita1, historicoDao.getById(visita1.id))
@@ -121,7 +123,9 @@ class AppDatabaseDaoTest {
                 HistoricoVisitasEntity(
                     id = UUID.randomUUID(),
                     enderecoId = endereco.id,
+                    dataVisita = "2026-12-11",
                     horas = 6.hours,
+                    registradoEmMillis = 2_000L,
                 )
 
             autorDao.insert(autor)

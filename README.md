@@ -17,8 +17,9 @@
 Com a popularização do trabalho híbrido, muitos profissionais precisam comprovar ou acompanhar o cumprimento de metas de comparecimento presencial ao escritório. Frequentemente, a alternativa tem sido depender do histórico de linha do tempo do Google Maps ou de anotações dispersas — o que expõe dados sensíveis de geolocalização e consome bateria.
 
 O **Contador Presencial** nasceu para resolver essa dor com simplicidade, foco e **privacidade em primeiro lugar**:
-- **Sem Rastreamento de Localização:** Não solicita permissões de GPS/localização do dispositivo (`ACCESS_FINE_LOCATION`/`ACCESS_COARSE_LOCATION`). Os registros permanecem locais no aparelho.
-- **Geocodificação Sob Demanda do Endereço:** Permite consultar opcionalmente as coordenadas (latitude e longitude) do endereço comercial informado usando a API pública Nominatim (OpenStreetMap), apenas mediante ação explícita do usuário.
+- **Privacidade Local Sem Nuvem:** Todos os registros de endereço, coordenadas, raio e histórico de presenças permanecem exclusivamente armazenados no banco local Room do dispositivo, sem envio de localização do usuário para servidores externos.
+- **Geofencing Automático (Opcional e Sob Consentimento):** Quando o usuário concede permissão de localização (`ACCESS_FINE_LOCATION` e, em Android 10+, `ACCESS_BACKGROUND_LOCATION`), o aplicativo monitora localmente a entrada no raio configurado (padrão de `100 m`) em torno do escritório usando o `GeofencingClient`, contabilizando **no máximo 1 presença por dia**.
+- **Geocodificação Sob Demanda do Endereço:** Obtém as coordenadas (latitude e longitude) do endereço comercial informado usando a API pública Nominatim (OpenStreetMap) ao salvar as configurações.
 - **Controle Direto:** Registro claro e objetivo dos dias em que você esteve presencialmente no escritório.
 - **Metas Flexíveis:** Configure sua meta mensal ou semanal e monitore seu progresso facilmente.
 
@@ -34,11 +35,14 @@ O **Contador Presencial** nasceu para resolver essa dor com simplicidade, foco e
 
 ## ✨ Funcionalidades
 
-- [x] **Contador de Presenças:** Visualização destacada da contagem de dias presenciais realizados no período.
-- [x] **Configuração Persistida Localmente:** Tela de configurações integrada ao banco local Room para salvar e carregar dados de endereço e periodicidade (`SEMANAL` / `MENSAL`) com validação de campos obrigatórios.
-- [x] **Geocodificação do Endereço (Nominatim / OpenStreetMap):** Obtenção assíncrona de latitude e longitude com atribuição OpenStreetMap em dois fluxos integrados via consulta compartilhada:
-  - **Busca explícita ("Buscar coordenadas"):** Consulta sob demanda a partir de rua, número, bairro e cidade, atualizando e persistindo as coordenadas quando o endereço completo é válido.
-  - **Consulta automática ao salvar:** Ao salvar a configuração, o aplicativo verifica se o endereço foi alterado (incluindo rua, número, bairro, cidade ou UF) ou se ainda não há coordenadas salvas; quando necessário, consulta as coordenadas antes de persistir endereço e coordenadas em uma única operação, sem salvamentos duplicados.
+- [x] **Contador de Presenças:** Visualização destacada da contagem de dias presenciais realizados, status da cerca virtual e data do último registro automático.
+- [x] **Geofencing Local com Deduplicação Diária:**
+  - **Sincronização automática:** Ao iniciar o app, reiniciar o dispositivo (`BOOT_COMPLETED`) ou salvar/alterar coordenadas e raio na tela de configurações, a cerca virtual é registrada, atualizada ou removida no `GeofencingClient`.
+  - **Regra de no máximo 1 presença por dia:** Múltiplas entradas/saídas ou oscilações de sinal no mesmo dia não geram contagens duplicadas, garantido via verificação transacional e índice único (`data_visita`) no Room.
+  - **Fluxo de permissões seguro:** Solicitação progressiva de localização precisa e em segundo plano (`ACCESS_BACKGROUND_LOCATION` no Android 10+), com cartão de status e atalho para configurações sem bloquear ou quebrar o aplicativo caso sejam negadas.
+- [x] **Configuração Persistida Localmente:** Tela de configurações integrada ao banco local Room (`DATABASE_VERSION = 2` com `MIGRATION_1_2`) para salvar endereço, raio da cerca virtual (padrão `100 m`, configurável entre `50 m` e `10.000 m`) e periodicidade (`SEMANAL` / `MENSAL`) com validação de campos obrigatórios.
+- [x] **Geocodificação do Endereço (Nominatim / OpenStreetMap):** Obtenção assíncrona de latitude e longitude com atribuição OpenStreetMap ao salvar a configuração:
+  - **Consulta automática ao salvar:** Ao clicar em **Salvar**, o aplicativo valida os campos e verifica se o endereço foi alterado (incluindo rua, número, bairro, cidade ou UF) ou se ainda não há coordenadas salvas; quando necessário, consulta as coordenadas antes de persistir endereço e coordenadas em uma única operação, sem salvamentos duplicados.
   - **Resiliência a falhas e ausência de resultados:** Caso a consulta não encontre resultados ou ocorra erro de rede/serviço, o salvamento do endereço prossegue normalmente, preservando eventuais coordenadas anteriores e exibindo o estado correspondente (`GeocodingStatus`).
 - [x] **Navegação Type-Safe:** Fluxo de telas seguro e desacoplado através do Jetpack Navigation Compose tipado com Kotlinx Serialization.
 - [x] **Interface Moderna com Material 3:** Componentes visuais com suporte a Dynamic Color (Material You no Android 12+), Dark/Light theme e tipografia padronizada.
@@ -65,17 +69,18 @@ O projeto adota padrões modernos da engenharia Android recomendados pelo Google
 | **Navigation Compose** | `2.10.2` | Navegação reativa e tipada entre composables ([Navigation Compose](https://developer.android.com/guide/navigation/design)) |
 | **Kotlinx Serialization** | `1.7.3` | Serialização tipada de rotas, DTOs e estruturas de dados ([Kotlinx Serialization](https://github.com/Kotlin/kotlinx.serialization)) |
 | **Retrofit & OkHttp** | `3.0.0` / `5.5.1` | Cliente HTTP assíncrono para consulta à API Nominatim do OpenStreetMap ([Retrofit](https://square.github.io/retrofit/) / [OkHttp](https://square.github.io/okhttp/)) |
+| **Google Play Services Location** | `21.4.0` | API de cercas virtuais (`GeofencingClient`) com integração via `kotlinx-coroutines-play-services` `1.11.0` ([Geofencing](https://developer.android.com/develop/sensors-and-location/location/geofencing)) |
 | **Room & KSP** | `2.8.5` / `2.3.14` | Persistência local SQLite tipada com geração via KSP ([Room](https://developer.android.com/training/data-storage/room)) |
 | **AndroidX Core KTX / Lifecycle** | `1.10.1` / `2.11.1` | Extensões Kotlin, `ViewModel` e integração de ciclo de vida com Compose ([AndroidX](https://developer.android.com/jetpack/androidx)) |
 | **AGP & R8 Optimization** | `9.5.1` | Android Gradle Plugin 9 com otimização e minificação via R8 ([AGP Release Notes](https://developer.android.com/build/releases/gradle-plugin)) |
 
 ---
 
-## 🔑 Requisitos de API e Chaves
+## 🔑 Requisitos de API, Permissões e Chaves
 
 > [!NOTE]
 > **Não são necessárias chaves de API ou arquivos de credenciais.**  
-> O aplicativo não requer `google-services.json`, chaves da Google Maps API ou permissões de localização do dispositivo. A geocodificação de endereço utiliza o endpoint público Nominatim (OpenStreetMap) com `User-Agent` identificável e atribuição `© OpenStreetMap contributors (ODbL)`. Basta clonar e compilar!
+> O aplicativo não requer `google-services.json` ou chaves da Google Maps API. A geocodificação de endereço utiliza o endpoint público Nominatim (OpenStreetMap) com `User-Agent` identificável e atribuição `© OpenStreetMap contributors (ODbL)`. As permissões de localização (`ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION` e `ACCESS_BACKGROUND_LOCATION`) são usadas exclusivamente de forma local pelo `GeofencingClient` do dispositivo para detectar a entrada no raio do escritório. Basta clonar e compilar!
 
 ---
 
@@ -130,18 +135,20 @@ contador_presencial/
 │   ├── schemas/                        # Schemas exportados do Room para versionamento e migrações
 │   └── src/
 │       ├── main/
-│       │   ├── AndroidManifest.xml     # Declaração de componentes e Application do aplicativo
+│       │   ├── AndroidManifest.xml     # Permissões (INTERNET, localização, boot) e receivers de geofence
 │       │   ├── keepRules/              # Regras de R8/ProGuard para AGP 9
 │       │   ├── java/br/com/contador_presencial/
-│       │   │   ├── ContadorPresencialApplication.kt # Inicialização do AppContainer
+│       │   │   ├── ContadorPresencialApplication.kt # Inicialização do AppContainer e sincronização de geofence
 │       │   │   ├── MainActivity.kt     # Entry point da aplicação
-│       │   │   ├── data/               # Camada de dados (Room, DAOs, Entidades, Mappers, Remote Nominatim, Repositórios)
+│       │   │   ├── data/               # Camada de dados (Room v2, DAOs, Entidades, Mappers, Remote Nominatim, Repositórios)
 │       │   │   ├── di/                 # Contêiner manual de dependências (AppContainer)
-│       │   │   ├── domain/             # Modelos de domínio (Coordenadas, Endereco, etc.) e contratos de repositório
+│       │   │   ├── domain/             # Modelos de domínio (Coordenadas, Endereco, GeofenceStatus, etc.), utilitários e repositórios
+│       │   │   ├── geofence/           # GeofenceBroadcastReceiver, BootCompletedReceiver, GeofenceClientGateway e handler diário
 │       │   │   ├── navigation/         # Camada de navegação tipada
 │       │   │   │   ├── Routes.kt       # Rotas tipadas serializáveis (@Serializable)
 │       │   │   │   └── AppNavHost.kt   # Definição e mapeamento do NavHost
 │       │   │   └── ui/                 # Camada de apresentação (Interface de Usuário)
+│       │   │       ├── components/     # Componentes reutilizáveis (GeofenceStatusCard, GeofencePermissionHandler)
 │       │   │       ├── screens/        # Telas da aplicação (Stateful & Stateless)
 │       │   │       │   ├── configuration/
 │       │   │       │   │   ├── ConfigurationScreen.kt
