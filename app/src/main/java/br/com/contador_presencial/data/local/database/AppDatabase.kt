@@ -5,6 +5,8 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import br.com.contador_presencial.data.local.converter.RoomTypeConverters
 import br.com.contador_presencial.data.local.dao.AutorDao
 import br.com.contador_presencial.data.local.dao.EnderecoDao
@@ -41,7 +43,28 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "contador_presencial.db"
-        const val DATABASE_VERSION = 1
+        const val DATABASE_VERSION = 2
+
+        val MIGRATION_1_2: Migration =
+            object : Migration(1, 2) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "ALTER TABLE endereco ADD COLUMN raio_metros REAL NOT NULL DEFAULT 100.0",
+                    )
+                    db.execSQL(
+                        "ALTER TABLE historico_visitas ADD COLUMN data_visita TEXT NOT NULL DEFAULT ''",
+                    )
+                    db.execSQL(
+                        "ALTER TABLE historico_visitas ADD COLUMN registrado_em_millis INTEGER NOT NULL DEFAULT 0",
+                    )
+                    db.execSQL(
+                        "UPDATE historico_visitas SET data_visita = date('now', '-' || rowid || ' days') WHERE data_visita = ''",
+                    )
+                    db.execSQL(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS index_historico_visitas_data_visita ON historico_visitas (data_visita)",
+                    )
+                }
+            }
 
         @Volatile
         private var instance: AppDatabase? = null
@@ -56,6 +79,7 @@ abstract class AppDatabase : RoomDatabase() {
                 appContext,
                 AppDatabase::class.java,
                 DATABASE_NAME,
-            ).build()
+            ).addMigrations(MIGRATION_1_2)
+                .build()
     }
 }

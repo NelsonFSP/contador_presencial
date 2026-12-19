@@ -16,4 +16,11 @@ data class Endereco(
     val uf: String,
     val latitude: Double? = null,
     val longitude: Double? = null,
-)
+    val raioMetros: Float = DEFAULT_GEOFENCE_RADIUS_METERS,
+) {
+    companion object {
+        const val DEFAULT_GEOFENCE_RADIUS_METERS = 100f
+        const val MIN_GEOFENCE_RADIUS_METERS = 50f
+        const val MAX_GEOFENCE_RADIUS_METERS = 10_000f
+    }
+}

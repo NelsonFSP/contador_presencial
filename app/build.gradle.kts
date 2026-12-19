@@ -35,6 +35,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -80,6 +81,14 @@ dependencies {
     implementation(libs.androidx.navigation.dynamic.features.fragment)
     // JSON serialization library, works with the Kotlin serialization plugin
     implementation(libs.kotlinx.serialization.json)
+    // Network / Nominatim Geocoding
+    implementation(libs.retrofit)
+    implementation(libs.retrofit.converter.kotlinx.serialization)
+    implementation(libs.okhttp)
+    testImplementation(libs.okhttp.mockwebserver)
+    // Geofencing / Google Play Services Location
+    implementation(libs.play.services.location)
+    implementation(libs.kotlinx.coroutines.play.services)
     // Testing Navigation
     androidTestImplementation(libs.androidx.navigation.testing)
 }

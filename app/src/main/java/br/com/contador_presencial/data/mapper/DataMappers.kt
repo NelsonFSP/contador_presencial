@@ -31,6 +31,7 @@ fun EnderecoEntity.toDomain(): Endereco =
         uf = uf,
         latitude = latitude,
         longitude = longitude,
+        raioMetros = raioMetros,
     )
 
 fun Endereco.toEntity(): EnderecoEntity =
@@ -45,18 +46,23 @@ fun Endereco.toEntity(): EnderecoEntity =
         uf = uf,
         latitude = latitude,
         longitude = longitude,
+        raioMetros = raioMetros,
     )
 
 fun HistoricoVisitasEntity.toDomain(): HistoricoVisitas =
     HistoricoVisitas(
         id = id,
         enderecoId = enderecoId,
+        dataVisita = dataVisita,
         horas = horas,
+        registradoEmMillis = registradoEmMillis,
     )
 
 fun HistoricoVisitas.toEntity(): HistoricoVisitasEntity =
     HistoricoVisitasEntity(
         id = id,
         enderecoId = enderecoId,
+        dataVisita = dataVisita,
         horas = horas,
+        registradoEmMillis = registradoEmMillis,
     )

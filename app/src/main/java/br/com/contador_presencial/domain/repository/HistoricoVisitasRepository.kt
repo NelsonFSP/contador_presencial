@@ -23,4 +23,15 @@ interface HistoricoVisitasRepository {
     suspend fun delete(registro: HistoricoVisitas)
 
     suspend fun deleteById(id: UUID)
+
+    /**
+     * Registra presença automática para [dataVisita] (formato `yyyy-MM-dd`), garantindo no
+     * máximo 1 presença por dia. Retorna `true` se um novo registro foi criado, ou `false` caso
+     * o dia já possua presença contabilizada.
+     */
+    suspend fun registrarPresencaDiaria(
+        enderecoId: UUID?,
+        dataVisita: String,
+        registradoEmMillis: Long,
+    ): Boolean
 }

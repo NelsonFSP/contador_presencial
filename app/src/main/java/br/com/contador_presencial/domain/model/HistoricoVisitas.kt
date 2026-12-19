@@ -9,5 +9,7 @@ import kotlin.time.Duration
 data class HistoricoVisitas(
     val id: UUID,
     val enderecoId: UUID? = null,
-    val horas: Duration,
+    val dataVisita: String,
+    val horas: Duration = Duration.ZERO,
+    val registradoEmMillis: Long = 0L,
 )

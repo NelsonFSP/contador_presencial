@@ -44,4 +44,6 @@ data class EnderecoEntity(
     val latitude: Double? = null,
     @ColumnInfo(name = "longitude")
     val longitude: Double? = null,
+    @ColumnInfo(name = "raio_metros")
+    val raioMetros: Float = 100f,
 )
