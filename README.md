@@ -192,6 +192,8 @@ Contribuições da comunidade são muito bem-vindas! Siga os passos abaixo para 
    ```
 5. Abra um **Pull Request (PR)** detalhando as mudanças realizadas e o motivo da alteração.
 
+Após o merge de alterações na branch `main`, o GitHub Actions compila o APK debug e o salva em `artifacts/contador-presencial.apk` na própria branch. Baixe esse arquivo pelo repositório para instalar o aplicativo. O APK debug é instalável; para atualizar uma instalação existente, ela precisa ter sido assinada com a mesma chave.
+
 ---
 
 ## 📄 Licença

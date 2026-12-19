@@ -44,6 +44,7 @@ contador_presencial/
 ├── .gitignore
 ├── AGENTS.md                             # AI Agent instructions and project standards
 ├── README.md                             # Project overview and introduction
+├── .github/workflows/                    # Checks da branch development e geração do APK na main
 ├── build.gradle.kts                      # Root Gradle build script
 ├── settings.gradle.kts                   # Project repositories and module declarations
 ├── gradle.properties                     # JVM and Gradle flags (configuration-cache, UTF-8, etc.)
@@ -182,6 +183,8 @@ contador_presencial/
 ## 5. Build, Test, and Verification Commands
 
 Execute the following Gradle tasks from the project root using `gradlew` (or `gradlew.bat` on Windows):
+
+The workflow `.github/workflows/main-apk.yaml` builds the debug APK after pushes to `main` and commits it to `artifacts/contador-presencial.apk`. The artifact-only commit is ignored by the workflow trigger to prevent redundant builds.
 
 ### 5.1 Compilation & Assembly
 ```bash

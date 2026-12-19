@@ -1,0 +1,43 @@
+name: build APK on main
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - artifacts/contador-presencial.apk
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout
+        uses: actions/checkout@v7
+
+      - name: setting up
+        uses: actions/setup-java@v6
+        with:
+          java-version: 21
+          distribution: 'corretto'
+
+      - name: setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: build debug APK
+        run: ./gradlew :app:assembleDebug
+
+      - name: commit APK to main
+        run: |
+          mkdir -p artifacts
+          cp app/build/outputs/apk/debug/app-debug.apk artifacts/contador-presencial.apk
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add artifacts/contador-presencial.apk
+          if git diff --cached --quiet; then
+            echo "APK sem alterações."
+            exit 0
+          fi
+          git commit -m "build: atualizar APK"
+          git push origin HEAD:main
